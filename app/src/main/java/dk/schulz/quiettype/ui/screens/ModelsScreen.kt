@@ -88,18 +88,32 @@ internal fun QuietTypeModelsScreen(
         SettingsSectionCard(title = stringResource(R.string.models_language_profile_title)) {
             modelCatalogState.catalog.languageProfiles.forEach { profile ->
                 val recommendedModel = profile.defaultModelId?.let { modelCatalogState.catalog.modelById(it) }
+                val recommendedDownloaded = recommendedModel != null &&
+                    modelCatalogState.downloadedModelIds.contains(recommendedModel.id)
+                val recommendedPrepared = recommendedModel != null &&
+                    modelCatalogState.preparedModelIds.contains(recommendedModel.id)
                 val selected = profile.id == modelCatalogState.selectedLanguageProfile.id
                 LanguageProfileRow(
                     profile = profile,
                     selected = selected,
                     recommendedModelName = recommendedModel?.name ?: stringResource(R.string.models_manual_selection),
                     installLabel = recommendedModel?.let { model ->
-                        val downloaded = modelCatalogState.downloadedModelIds.contains(model.id)
-                        val prepared = modelCatalogState.preparedModelIds.contains(model.id)
-                        model.statusLabel(downloaded = downloaded, prepared = prepared, downloadable = model.isOfflineCapable)
+                        model.statusLabel(downloaded = recommendedDownloaded, prepared = recommendedPrepared, downloadable = model.isOfflineCapable)
                     } ?: stringResource(R.string.models_shows_full_list),
+                    // The active profile's recommended model has no download
+                    // affordance anywhere else: profile switches auto-start the
+                    // download, but the fresh-install default is already
+                    // selected, so no switch ever happens. Give the row its
+                    // own explicit, user-initiated Download button.
+                    showDownloadButton = selected &&
+                        recommendedModel != null &&
+                        !recommendedDownloaded &&
+                        !recommendedPrepared &&
+                        recommendedModel.isOfflineCapable &&
+                        recommendedModel.runtime.requiredFiles.isNotEmpty(),
                     enabled = !isModelDownloadActive,
                     onSelect = { onSelectLanguageProfile(profile.id) },
+                    onDownload = { recommendedModel?.let { onDownloadModel(it.id) } },
                 )
             }
         }
@@ -325,8 +339,10 @@ private fun LanguageProfileRow(
     selected: Boolean,
     recommendedModelName: String,
     installLabel: String,
+    showDownloadButton: Boolean,
     enabled: Boolean,
     onSelect: () -> Unit,
+    onDownload: () -> Unit,
 ) {
     Card(
         modifier = Modifier
@@ -371,6 +387,12 @@ private fun LanguageProfileRow(
             }
             if (selected) {
                 StatusChip(stringResource(R.string.models_chip_active))
+                if (showDownloadButton) {
+                    Button(
+                        onClick = onDownload,
+                        enabled = enabled,
+                    ) { Text(stringResource(R.string.models_download)) }
+                }
             } else {
                 OutlinedButton(
                     onClick = onSelect,
