@@ -24,7 +24,14 @@ data class TextInsertionDraft(
 ) {
     companion object {
         fun from(request: TextInsertionRequest): TextInsertionDraft {
-            val transcript = request.transcript.trim()
+            // A trailing newline is a live-segment line break; keep it.
+            val trailingNewline = if (request.transcript.endsWith('\n')) "\n" else ""
+            val trimmedTranscript = request.transcript.trim()
+            val transcript = if (trimmedTranscript.isEmpty() && trailingNewline.isNotEmpty()) {
+                trailingNewline
+            } else {
+                trimmedTranscript + trailingNewline
+            }
             return when {
                 transcript.isEmpty() -> blocked(TextInsertionBlockReason.EmptyTranscript)
                 !request.focusedField.isFocused || !request.focusedField.isEditable ->
@@ -99,11 +106,13 @@ data class TextInsertionDraft(
         }
 
         private fun appendTranscript(existingText: String, transcript: String): String {
-            val existing = existingText.trimEnd()
-            return if (existing.isBlank()) {
-                transcript
-            } else {
-                "$existing $transcript"
+            // Trim padding spaces but keep a trailing line break from a previous
+            // live insert, and never join across one with a space.
+            val existing = existingText.trimEnd(' ', '\t')
+            return when {
+                existing.isBlank() -> transcript
+                existing.endsWith('\n') || transcript.startsWith('\n') -> existing + transcript
+                else -> "$existing $transcript"
             }
         }
     }

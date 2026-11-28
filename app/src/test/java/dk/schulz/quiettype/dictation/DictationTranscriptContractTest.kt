@@ -15,4 +15,17 @@ class DictationTranscriptContractTest {
         assertNull(DictationTranscriptContract.cleanFinalTranscript("   "))
         assertNull(DictationTranscriptContract.cleanFinalTranscript(null))
     }
+
+    @Test
+    fun liveTranscriptKeepsItsTrailingNewline() {
+        assertEquals("hello\n", DictationTranscriptContract.cleanLiveTranscript("hello\n"))
+        assertEquals("hello", DictationTranscriptContract.cleanLiveTranscript("hello"))
+        assertEquals("hello\n", DictationTranscriptContract.cleanLiveTranscript("hello \n "))
+    }
+
+    @Test
+    fun newlineOnlyLiveTranscriptPassesAsALineBreak() {
+        assertEquals("\n", DictationTranscriptContract.cleanLiveTranscript("\n"))
+        assertEquals("\n", DictationTranscriptContract.cleanLiveTranscript("  \n  "))
+    }
 }

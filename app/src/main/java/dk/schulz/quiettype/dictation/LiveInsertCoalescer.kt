@@ -21,7 +21,15 @@ class LiveInsertCoalescer(
 
     /** Offers a committed live segment; restarts the flush timer. */
     fun onLiveSegment(text: String) {
-        if (pending.isNotEmpty()) pending.append(' ')
+        // No joining space across a line break — the newline already separates
+        // the two segments.
+        if (
+            pending.isNotEmpty() &&
+            !pending.endsWith('\n') &&
+            !text.startsWith('\n')
+        ) {
+            pending.append(' ')
+        }
         pending.append(text)
         cancel(flushRunnable)
         post(flushRunnable, coalesceMs)

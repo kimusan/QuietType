@@ -61,7 +61,7 @@ data class AppSettings(
             dictationInteraction = DictationInteraction.HoldToTalk,
             offlineOnly = true,
             transcriptHistoryEnabled = false,
-            liveSentenceInsertionEnabled = false,
+            liveSentenceInsertionEnabled = true,
             correctionModelEnabled = false,
             selectedCorrectionModelId = CorrectionModelCatalog.default().defaultModel.id,
             downloadedCorrectionModelIds = emptySet(),

@@ -101,4 +101,16 @@ class LiveInsertCoalescerTest {
 
         assertEquals(listOf("hello", "world"), inserted)
     }
+
+    @Test
+    fun segmentsSeparatedByANewlineJoinWithoutAnExtraSpace() {
+        val scheduler = FakeScheduler()
+        val coalescer = coalescer(scheduler)
+
+        coalescer.onLiveSegment("hello world\n")
+        coalescer.onLiveSegment("today")
+        scheduler.fire()
+
+        assertEquals(listOf("hello world\ntoday"), inserted)
+    }
 }

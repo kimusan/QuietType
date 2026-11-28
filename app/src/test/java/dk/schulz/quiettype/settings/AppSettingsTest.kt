@@ -15,7 +15,7 @@ class AppSettingsTest {
         assertEquals(DictationInteraction.HoldToTalk, settings.dictationInteraction)
         assertTrue(settings.offlineOnly)
         assertFalse(settings.transcriptHistoryEnabled)
-        assertFalse(settings.liveSentenceInsertionEnabled)
+        assertTrue(settings.liveSentenceInsertionEnabled)
         assertFalse(settings.correctionModelEnabled)
         assertEquals("deterministic-cleanup", settings.selectedCorrectionModelId)
         assertTrue(settings.downloadedCorrectionModelIds.isEmpty())
@@ -64,7 +64,7 @@ class AppSettingsTest {
 
         assertEquals(original, restored)
         assertFalse(AppSettingsCodec.decode(emptyMap()).transcriptHistoryEnabled)
-        assertFalse(AppSettingsCodec.decode(emptyMap()).liveSentenceInsertionEnabled)
+        assertTrue(AppSettingsCodec.decode(emptyMap()).liveSentenceInsertionEnabled)
     }
 
     @Test

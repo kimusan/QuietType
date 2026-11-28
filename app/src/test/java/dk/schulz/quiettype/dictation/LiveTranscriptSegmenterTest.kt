@@ -30,7 +30,9 @@ class LiveTranscriptSegmenterTest {
         val segmenter = LiveTranscriptSegmenter()
 
         assertEquals("First sentence.", segmenter.nextCompletedSegment("FIRST SENTENCE. UNFINISHED TAIL"))
-        assertEquals("unfinished tail", segmenter.remainingSegment("FIRST SENTENCE. UNFINISHED TAIL"))
+        // The tail follows a sentence terminal, so the formatting pass
+        // capitalizes it like a new sentence.
+        assertEquals("Unfinished tail", segmenter.remainingSegment("FIRST SENTENCE. UNFINISHED TAIL"))
         assertNull(segmenter.remainingSegment("FIRST SENTENCE. UNFINISHED TAIL"))
     }
 
@@ -40,5 +42,51 @@ class LiveTranscriptSegmenterTest {
 
         assertEquals("Hello", segmenter.nextStableSegment("Hello world"))
         assertEquals("world", segmenter.remainingSegment("Hello world"))
+    }
+
+    @Test
+    fun newlineIsACommitBoundaryAndSurvivesTheCommit() {
+        val segmenter = LiveTranscriptSegmenter()
+
+        // The model transcribes a short pause as a newline; the word before it
+        // commits with the line break intact instead of stalling.
+        assertEquals("hello", segmenter.nextStableSegment("hello world"))
+        assertEquals("world\n", segmenter.nextStableSegment("hello world\ntoday"))
+        assertNull(segmenter.nextStableSegment("hello world\ntoday"))
+        assertEquals("today", segmenter.nextStableSegment("hello world\ntoday more"))
+    }
+
+    @Test
+    fun newlineAfterASpaceCommitsAsAStandaloneLineBreak() {
+        val segmenter = LiveTranscriptSegmenter()
+
+        assertEquals("hello", segmenter.nextStableSegment("hello world"))
+        assertEquals("\n", segmenter.nextStableSegment("hello \nnext"))
+    }
+
+    @Test
+    fun allCapsSegmentGetsSentenceFormattingAcrossLineBreaks() {
+        val segmenter = LiveTranscriptSegmenter()
+
+        assertEquals("Hello", segmenter.nextStableSegment("HELLO WORLD"))
+        assertEquals("world\n", segmenter.nextStableSegment("HELLO WORLD\nTODAY MORE"))
+        // The segment after the line break starts a new sentence: capitalized.
+        assertEquals("Today", segmenter.nextStableSegment("HELLO WORLD\nTODAY MORE"))
+    }
+
+    @Test
+    fun allCapsSegmentCapitalizesAfterSentenceTerminalsInsideIt() {
+        val segmenter = LiveTranscriptSegmenter()
+
+        // The force-commit path can hand the segmenter a whole sentence at
+        // once; letters after an internal terminal still get capitalized.
+        assertEquals("Hello world. Today", segmenter.remainingSegment("HELLO WORLD. TODAY"))
+    }
+
+    @Test
+    fun trailingSpacesAroundANewlineAreNormalized() {
+        val segmenter = LiveTranscriptSegmenter()
+
+        assertEquals("hello\n", segmenter.nextStableSegment("hello \n today"))
     }
 }

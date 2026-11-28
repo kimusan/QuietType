@@ -109,4 +109,64 @@ class TextInsertionDraftTest {
         assertFalse(draft.canInsert)
         assertEquals(TextInsertionBlockReason.SensitiveField, draft.blockReason)
     }
+
+    @Test
+    fun liveDeltaKeepsItsTrailingLineBreak() {
+        val draft = TextInsertionDraft.from(
+            TextInsertionRequest(
+                focusedField = FocusedFieldSnapshot(
+                    packageName = "com.example.notes",
+                    className = "android.widget.EditText",
+                    isFocused = true,
+                    isEditable = true,
+                    isPassword = false,
+                ),
+                existingText = "hello",
+                transcript = "world\n",
+            ),
+        )
+
+        assertTrue(draft.canInsert)
+        assertEquals("hello world\n", draft.textToSet)
+    }
+
+    @Test
+    fun liveDeltaAfterALineBreakStartsOnTheNewLineWithoutASpace() {
+        val draft = TextInsertionDraft.from(
+            TextInsertionRequest(
+                focusedField = FocusedFieldSnapshot(
+                    packageName = "com.example.notes",
+                    className = "android.widget.EditText",
+                    isFocused = true,
+                    isEditable = true,
+                    isPassword = false,
+                ),
+                existingText = "hello world\n",
+                transcript = "today",
+            ),
+        )
+
+        assertTrue(draft.canInsert)
+        assertEquals("hello world\ntoday", draft.textToSet)
+    }
+
+    @Test
+    fun newlineOnlyLiveDeltaInsertsALineBreak() {
+        val draft = TextInsertionDraft.from(
+            TextInsertionRequest(
+                focusedField = FocusedFieldSnapshot(
+                    packageName = "com.example.notes",
+                    className = "android.widget.EditText",
+                    isFocused = true,
+                    isEditable = true,
+                    isPassword = false,
+                ),
+                existingText = "hello world",
+                transcript = "\n",
+            ),
+        )
+
+        assertTrue(draft.canInsert)
+        assertEquals("hello world\n", draft.textToSet)
+    }
 }
