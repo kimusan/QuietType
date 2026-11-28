@@ -1300,7 +1300,7 @@ private fun QuietTypeAboutScreen(modifier: Modifier = Modifier) {
 
         SettingsSectionCard(title = "ℹ️ Version") {
             Text(
-                text = "0.1.0-dev",
+                text = BuildConfig.VERSION_NAME,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
             )
