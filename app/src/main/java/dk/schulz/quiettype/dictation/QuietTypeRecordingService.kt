@@ -23,6 +23,8 @@ import com.k2fsa.sherpa.onnx.OnlineStream
 import dk.schulz.quiettype.R
 import dk.schulz.quiettype.models.ModelCatalog
 import dk.schulz.quiettype.models.ModelRuntimeKind
+import dk.schulz.quiettype.models.VoiceModel
+import dk.schulz.quiettype.settings.AppSettings
 import dk.schulz.quiettype.settings.AppSettingsStore
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
@@ -92,16 +94,19 @@ class QuietTypeRecordingService : Service() {
         }
 
         keepRecording.set(true)
+        val settings = settingsStore.load()
         recordingThread = Thread({
             when (model.runtime.kind) {
                 ModelRuntimeKind.SherpaOnnxOfflineTransducer,
                 ModelRuntimeKind.SherpaOnnxOfflineCtc,
                 ModelRuntimeKind.SherpaOnnxOfflineWhisper -> runOfflineTransducerLoop(
-                    modelName = model.name,
+                    model = model,
+                    settings = settings,
                     runtimeDirectory = runtimeDirectory,
                 )
                 ModelRuntimeKind.SherpaOnnxStreamingTransducer -> runOnlineStreamingLoop(
-                    modelName = model.name,
+                    model = model,
+                    settings = settings,
                     runtimeDirectory = runtimeDirectory,
                 )
                 else -> {
@@ -121,14 +126,13 @@ class QuietTypeRecordingService : Service() {
     }
 
     @SuppressLint("MissingPermission")
-    private fun runOfflineTransducerLoop(modelName: String, runtimeDirectory: File) {
+    private fun runOfflineTransducerLoop(
+        model: VoiceModel,
+        settings: AppSettings,
+        runtimeDirectory: File,
+    ) {
         var recognizer: OfflineRecognizer? = null
         try {
-            val settings = settingsStore.load()
-            val model = ModelCatalog.default().modelById(settings.selectedModelId) ?: run {
-                publishSessionFailed("The selected dictation model is not available.")
-                return
-            }
             recognizer = OfflineRecognizer(
                 assetManager = null,
                 config = SherpaRuntimeConfig.buildOfflineRecognizerConfig(
@@ -146,9 +150,9 @@ class QuietTypeRecordingService : Service() {
             } else {
                 null
             }
-            publishSessionStarted(modelName)
+            publishSessionStarted(model.name)
             val audioChunks = recordHeldAudio(
-                modelName = modelName,
+                modelName = model.name,
                 recognizer = recognizer,
                 liveCoordinator = liveCoordinator,
                 liveDecodePolicy = liveDecodePolicy,
@@ -174,17 +178,20 @@ class QuietTypeRecordingService : Service() {
     }
 
     @SuppressLint("MissingPermission")
-    private fun runOnlineStreamingLoop(modelName: String, runtimeDirectory: File) {
+    private fun runOnlineStreamingLoop(
+        model: VoiceModel,
+        settings: AppSettings,
+        runtimeDirectory: File,
+    ) {
         var recognizer: OnlineRecognizer? = null
         var stream: OnlineStream? = null
         var lastText = ""
-        val settings = settingsStore.load()
         val liveSegmenter = if (settings.liveSentenceInsertionEnabled) LiveTranscriptSegmenter() else null
         try {
             recognizer = OnlineRecognizer(
                 assetManager = null,
                 config = SherpaRuntimeConfig.buildOnlineRecognizerConfig(
-                    model = ModelCatalog.default().modelById(settingsStore.load().selectedModelId)!!,
+                    model = model,
                     runtimeDirectory = runtimeDirectory,
                 ),
             )
@@ -210,8 +217,8 @@ class QuietTypeRecordingService : Service() {
             recorder = audioRecord
             val shortBuffer = ShortArray(minBufferSize / 2)
             audioRecord.startRecording()
-            notifyStatus("QuietType is dictating with $modelName.")
-            publishSessionStarted(modelName)
+            notifyStatus("QuietType is dictating with ${model.name}.")
+            publishSessionStarted(model.name)
             while (keepRecording.get()) {
                 val read = audioRecord.read(shortBuffer, 0, shortBuffer.size)
                 if (read <= 0) continue
