@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    name: Test, lint, assemble (full gate)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Accept Android SDK licenses
+        # AGP auto-installs the pinned platform, build-tools, and NDK
+        # 28.2.13676358 (needed by the llama-android native build) but only
+        # when the licenses are accepted.
+        run: yes | sdkmanager --licenses > /dev/null
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      # The pinned sherpa-onnx AAR is not in git: the downloadSherpaAar task
+      # fetches it from the upstream release and enforces its SHA-256, so the
+      # checksum check from P4.1 runs as part of the build itself.
+      - name: Full gate
+        run: ./gradlew testDebugUnitTest lintDebug assembleDebug --stacktrace
+
+      - name: Upload debug APK
+        # Debug build carries the Session metrics card needed for the
+        # owner-run device validation checklist (docs/PLAN.md section 8).
+        uses: actions/upload-artifact@v7
+        with:
+          name: QuietType-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 14
+          if-no-files-found: error
