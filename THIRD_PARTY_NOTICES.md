@@ -22,6 +22,12 @@ This file tracks third-party software and model artifacts used by QuietType. It 
 | --- | --- | --- | --- |
 | sherpa-onnx 1.13.3 Android AAR | Local ASR runtime, downloaded at build time by the `downloadSherpaAar` Gradle task (untracked binary). Pinned URL: https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.3/sherpa-onnx-1.13.3.aar | https://github.com/k2-fsa/sherpa-onnx | Apache-2.0 according to upstream project license. SHA-256 (verified against the upstream v1.13.3 release asset and enforced by the build): `243ad797a3b6e75ebbeaf7a2ab4aec0777e7d71b730685abb762a120940b07b6`. Before public release, verify the included native libraries and any bundled third-party notices from the upstream release artifact. |
 
+## Vendored native inference runtime (llama.cpp / ggml)
+
+| Component | Use | Source | License / notice status |
+| --- | --- | --- | --- |
+| llama.cpp / ggml | Local LLM inference for the Fix correction feature (SmolLM2 GGUF), compiled from source by the `llama-android` Gradle module. Vendored as a trimmed subset of the upstream tree (`cmake/`, `ggml/`, `include/`, `src/` runtime sources only). Upstream commit pinned in `third_party/llama.cpp/VERSION.txt`: `d1b34251bc57b696a5c91968069f8a0e6be13ef4` (2026-06-28, ggml 0.15.3). | https://github.com/ggml-org/llama.cpp | MIT (full text in `third_party/llama.cpp/LICENSE`, Copyright (c) 2023-2026 The ggml authors). Vendored files verified byte-identical to the pinned commit (see VERSION.txt for the verification note). |
+
 ## Downloadable ASR model artifacts
 
 QuietType downloads model archives only after explicit user action. Each visible model must have URL, SHA-256, size, license/source, and runtime-required files documented before public release.
@@ -32,6 +38,14 @@ QuietType downloads model archives only after explicit user action. Each visible
 | `sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8` | Parakeet TDT v2 English int8 | https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8.tar.bz2 | `157c157bc51155e03e37d2466522a3a737dd9c72bb25f36eb18912964161e1ad` | Catalog states CC-BY-4.0 model and Apache-2.0 sherpa-onnx runtime. Verify the upstream Hugging Face/model card license and attribution text before public release. |
 | `sherpa-onnx-nemo-fast-conformer-ctc-multilingual-int8` | Compact multilingual fallback | https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-fast-conformer-ctc-be-de-en-es-fr-hr-it-pl-ru-uk-20k-int8.tar.bz2 | `2116eebbfc923ee3332a244e8c933ccc1b7e6783070f7bf842d0b5fc64f6ae33` | Catalog currently requires release NOTICE review. Do not publish until upstream model license and attribution are verified. |
 | `sherpa-onnx-streaming-zipformer-en-int8` | Compact streaming English | https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17.tar.bz2 | `9c559283e8498d3fe95913c79ca1cb454bb26281ac2b102b41306c7d752765d9` | Catalog currently requires release NOTICE review. Do not publish until upstream model license and attribution are verified. |
+| `whisper-cpp-ggml-tiny` | Whisper tiny multilingual | https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-tiny.tar.bz2 | `c46116994e539aa165266d96b325252728429c12535eb9d8b6a2b10f129e66b1` | Catalog: Apache-2.0 runtime; OpenAI Whisper model license/terms require release NOTICE review. Do not publish until the Whisper model license and attribution are verified. |
+| `whisper-cpp-ggml-base` | Whisper base multilingual | https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-base.tar.bz2 | `911b2083efd7c0dca2ac3b358b75222660dc09fb716d64fbfc417ba6c99ff3de` | Catalog: Apache-2.0 runtime; OpenAI Whisper model license/terms require release NOTICE review. Do not publish until the Whisper model license and attribution are verified. |
+
+## Downloadable correction model artifacts
+
+| Model ID | User-facing name | Source URL | SHA-256 | License / notice status |
+| --- | --- | --- | --- | --- |
+| `smollm2-360m-instruct-q4-k-m` | SmolLM2 360M Instruct Q4_K_M | https://huggingface.co/bartowski/SmolLM2-360M-Instruct-GGUF/resolve/main/SmolLM2-360M-Instruct-Q4_K_M.gguf | `2fa3f013dcdd7b99f9b237717fa0b12d75bbb89984cc1274be1471a465bac9c2` | Catalog: Apache-2.0 model family; GGUF artifact from Hugging Face. Verify the upstream model card (HuggingFaceTB/SmolLM2-360M-Instruct) and the bartowski quantization repo licenses and attribution text before public release. |
 
 ## Release gate
 

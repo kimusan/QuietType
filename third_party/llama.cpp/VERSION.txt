@@ -1,0 +1,18 @@
+Vendored from: https://github.com/ggml-org/llama.cpp
+Upstream commit: d1b34251bc57b696a5c91968069f8a0e6be13ef4
+Commit date:    2026-06-28 ("spec : add DFlash support (#22105)")
+ggml version:   0.15.3
+
+This directory is a trimmed subset of the upstream tree at the commit
+above (only cmake/, ggml/, include/, and the src/ runtime sources are
+vendored; tools/, common/, examples/, and tests/ are omitted).
+
+Provenance verification (2026-11-28): sampled vendored files
+(ggml/src/ggml.c, ggml/include/ggml.h, ggml/src/ggml-alloc.c,
+ggml/src/ggml-quants.c, ggml/src/ggml-cuda/ggml-cuda.cu,
+ggml/src/ggml-openvino/ggml-openvino.cpp, ggml/CMakeLists.txt,
+include/llama.h, src/llama.cpp, src/llama-chat.cpp, src/llama-model.cpp,
+src/unicode-data.cpp) are byte-identical to upstream at this commit, with
+no local modifications. The next upstream commit to touch any vendored
+path was 8c146a83 (2026-06-29, "DeepSeek V4 (#24162)"), whose changes
+are not present here, bounding the snapshot to this commit exactly.
