@@ -488,11 +488,11 @@ private fun QuietTypeSettingsPreview(
             },
         )
         SettingSwitchCard(
-            title = stringResource(R.string.settings_offline_only_title),
-            body = stringResource(R.string.settings_offline_only_body),
-            checked = appSettings.offlineOnly,
+            title = stringResource(R.string.settings_local_dictation_title),
+            body = stringResource(R.string.settings_local_dictation_body),
+            checked = appSettings.localDictationOnly,
             onCheckedChange = { enabled ->
-                onSettingsChange(appSettings.copy(offlineOnly = enabled))
+                onSettingsChange(appSettings.copy(localDictationOnly = enabled))
             },
         )
 

@@ -8,7 +8,7 @@ sealed class ModelDownloadDecision {
 object ModelDownloadPolicy {
     fun canDownload(
         model: VoiceModel,
-        offlineOnly: Boolean,
+        localDictationOnly: Boolean,
         userInitiated: Boolean,
         activeDownloadId: String?,
     ): ModelDownloadDecision {
@@ -21,7 +21,8 @@ object ModelDownloadPolicy {
         if (!model.isOfflineCapable || model.runtime.requiredFiles.isEmpty()) {
             return ModelDownloadDecision.Blocked("${model.name} is a benchmark/reference entry and is not downloadable in the app yet. Choose a mobile-ready model instead.")
         }
-        // offlineOnly means dictation must stay local. It does not block explicit HTTPS model downloads.
+        // localDictationOnly is the user's "dictation never leaves this device" stance.
+        // Dictation is always local; it does not block explicit HTTPS model downloads.
         return ModelDownloadDecision.Allowed
     }
 }

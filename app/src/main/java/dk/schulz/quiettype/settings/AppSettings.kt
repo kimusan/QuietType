@@ -33,7 +33,7 @@ enum class WhisperPreferredLanguage(
 data class AppSettings(
     val onboardingComplete: Boolean,
     val dictationInteraction: DictationInteraction,
-    val offlineOnly: Boolean,
+    val localDictationOnly: Boolean,
     val transcriptHistoryEnabled: Boolean,
     val liveSentenceInsertionEnabled: Boolean,
     val correctionModelEnabled: Boolean,
@@ -59,7 +59,7 @@ data class AppSettings(
         fun default(): AppSettings = AppSettings(
             onboardingComplete = false,
             dictationInteraction = DictationInteraction.HoldToTalk,
-            offlineOnly = true,
+            localDictationOnly = true,
             transcriptHistoryEnabled = false,
             liveSentenceInsertionEnabled = true,
             correctionModelEnabled = false,
@@ -82,7 +82,7 @@ data class AppSettings(
 object AppSettingsCodec {
     private const val OnboardingComplete = "onboardingComplete"
     private const val DictationInteractionKey = "dictationInteraction"
-    private const val OfflineOnly = "offlineOnly"
+    private const val LocalDictationOnly = "localDictationOnly"
     private const val TranscriptHistoryEnabled = "transcriptHistoryEnabled"
     private const val LiveSentenceInsertionEnabled = "liveSentenceInsertionEnabled"
     private const val CorrectionModelEnabled = "correctionModelEnabled"
@@ -102,7 +102,7 @@ object AppSettingsCodec {
     fun encode(settings: AppSettings): Map<String, String> = mapOf(
         OnboardingComplete to settings.onboardingComplete.toString(),
         DictationInteractionKey to settings.dictationInteraction.name,
-        OfflineOnly to settings.offlineOnly.toString(),
+        LocalDictationOnly to settings.localDictationOnly.toString(),
         TranscriptHistoryEnabled to settings.transcriptHistoryEnabled.toString(),
         LiveSentenceInsertionEnabled to settings.liveSentenceInsertionEnabled.toString(),
         CorrectionModelEnabled to settings.correctionModelEnabled.toString(),
@@ -127,8 +127,8 @@ object AppSettingsCodec {
                 ?: defaults.onboardingComplete,
             dictationInteraction = values[DictationInteractionKey]?.let(::decodeInteraction)
                 ?: defaults.dictationInteraction,
-            offlineOnly = values[OfflineOnly]?.toBooleanStrictOrNull()
-                ?: defaults.offlineOnly,
+            localDictationOnly = values[LocalDictationOnly]?.toBooleanStrictOrNull()
+                ?: defaults.localDictationOnly,
             transcriptHistoryEnabled = values[TranscriptHistoryEnabled]?.toBooleanStrictOrNull()
                 ?: defaults.transcriptHistoryEnabled,
             liveSentenceInsertionEnabled = values[LiveSentenceInsertionEnabled]?.toBooleanStrictOrNull()

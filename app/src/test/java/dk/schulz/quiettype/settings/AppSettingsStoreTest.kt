@@ -30,7 +30,7 @@ class AppSettingsStoreTest {
         val settings = AppSettingsStore(context).load()
 
         assertFalse(settings.onboardingComplete)
-        assertTrue(settings.offlineOnly)
+        assertTrue(settings.localDictationOnly)
         assertTrue(settings.liveSentenceInsertionEnabled)
     }
 

@@ -347,7 +347,7 @@ class MainActivity : ComponentActivity() {
         when (
             val decision = ModelDownloadPolicy.canDownload(
                 model = model,
-                offlineOnly = appSettings.offlineOnly,
+                localDictationOnly = appSettings.localDictationOnly,
                 userInitiated = true,
                 activeDownloadId = activeModelDownloadId,
             )

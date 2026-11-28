@@ -21,7 +21,7 @@
     <string name="onboarding_microphone_body">QuietType asks for microphone access only when you explicitly tap this step. Audio capture is local and starts later only while you hold or toggle the floating dictation button.</string>
     <string name="onboarding_action_allow_microphone">Allow microphone</string>
     <string name="onboarding_model_title">Choose an offline model.</string>
-    <string name="onboarding_model_body">QuietType defaults to a compact multilingual model candidate. Open Models to review language coverage, size, license notes, and checksum before downloading.</string>
+    <string name="onboarding_model_body">QuietType defaults to a multilingual Parakeet model that also covers Danish. Open Models to review language coverage, size, license notes, and checksum before downloading.</string>
     <string name="onboarding_model_primary">Finish setup</string>
     <string name="onboarding_action_open_models">Open Models</string>
     <string name="onboarding_status_accessibility_enabled">Accessibility already enabled</string>
@@ -125,7 +125,7 @@
     <!-- Settings screen -->
     <string name="settings_preview">Settings preview</string>
     <string name="settings_tap_to_toggle_title">Tap to toggle dictation</string>
-    <string name="settings_tap_to_toggle_body">Off means hold-to-talk. This choice is saved locally now and will control recording behavior later.</string>
+    <string name="settings_tap_to_toggle_body">Off means hold-to-talk. The choice applies immediately to the floating dictation button.</string>
     <string name="settings_live_insertion_title">Experimental live insertion</string>
     <string name="settings_live_insertion_body">Insert stable words or phrases while QuietType is still listening. Experimental: streaming models and chunked offline Danish models now emit stable local deltas before stop.</string>
     <string name="settings_whisper_language_title">Preferred Whisper language</string>
@@ -138,8 +138,8 @@
     <string name="settings_fix_model_manage_hint">Download, switch, or delete correction models from the Models screen.</string>
     <string name="settings_history_title">Save local dictation history</string>
     <string name="settings_history_body">Off by default. When enabled, successful final dictations are saved only in private app storage so you can copy or delete them from History.</string>
-    <string name="settings_offline_only_title">Offline dictation only</string>
-    <string name="settings_offline_only_body">Dictation stays on this device. Explicit model downloads can still use HTTPS when you tap Download on the Models screen.</string>
+    <string name="settings_local_dictation_title">Dictation never leaves this device</string>
+    <string name="settings_local_dictation_body">All dictation runs locally with on-device models — there is no cloud speech recognition and no way to enable it. The only network use is model downloads you explicitly start on the Models screen.</string>
     <string name="settings_overlay_color_title">Floating button color</string>
     <string name="settings_overlay_color_body">Choose a preset color for the QuietType floating button. Listening still uses red so recording is obvious.</string>
     <string name="settings_hidden_targets_title">Hidden fields and apps</string>

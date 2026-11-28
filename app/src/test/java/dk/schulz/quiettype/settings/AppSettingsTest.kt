@@ -13,7 +13,7 @@ class AppSettingsTest {
 
         assertFalse(settings.onboardingComplete)
         assertEquals(DictationInteraction.HoldToTalk, settings.dictationInteraction)
-        assertTrue(settings.offlineOnly)
+        assertTrue(settings.localDictationOnly)
         assertFalse(settings.transcriptHistoryEnabled)
         assertTrue(settings.liveSentenceInsertionEnabled)
         assertFalse(settings.correctionModelEnabled)
@@ -34,7 +34,7 @@ class AppSettingsTest {
 
         assertTrue(updated.onboardingComplete)
         assertEquals(DictationInteraction.TapToToggle, updated.dictationInteraction)
-        assertTrue(updated.offlineOnly)
+        assertTrue(updated.localDictationOnly)
     }
 
     @Test
@@ -42,7 +42,7 @@ class AppSettingsTest {
         val original = AppSettings(
             onboardingComplete = true,
             dictationInteraction = DictationInteraction.TapToToggle,
-            offlineOnly = true,
+            localDictationOnly = true,
             transcriptHistoryEnabled = false,
             liveSentenceInsertionEnabled = true,
             correctionModelEnabled = true,

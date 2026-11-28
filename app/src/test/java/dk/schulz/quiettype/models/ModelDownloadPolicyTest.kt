@@ -6,12 +6,12 @@ import org.junit.Test
 
 class ModelDownloadPolicyTest {
     @Test
-    fun offlineModeAllowsExplicitUserInitiatedModelDownloads() {
+    fun localDictationModeAllowsExplicitUserInitiatedModelDownloads() {
         val model = ModelCatalog.default().recommended
 
         val decision = ModelDownloadPolicy.canDownload(
             model = model,
-            offlineOnly = true,
+            localDictationOnly = true,
             userInitiated = true,
             activeDownloadId = null,
         )
@@ -25,14 +25,14 @@ class ModelDownloadPolicyTest {
 
         val decision = ModelDownloadPolicy.canDownload(
             model = model,
-            offlineOnly = true,
+            localDictationOnly = true,
             userInitiated = false,
             activeDownloadId = null,
         )
 
         assertTrue(decision is ModelDownloadDecision.Blocked)
         decision as ModelDownloadDecision.Blocked
-        assertFalse(decision.reason.contains("offline-only", ignoreCase = true))
+        assertFalse(decision.reason.contains("offline", ignoreCase = true))
     }
 
     @Test
@@ -45,7 +45,7 @@ class ModelDownloadPolicyTest {
         assertTrue(
             ModelDownloadPolicy.canDownload(
                 model = unsupported,
-                offlineOnly = true,
+                localDictationOnly = true,
                 userInitiated = true,
                 activeDownloadId = null,
             ) is ModelDownloadDecision.Blocked,
@@ -53,7 +53,7 @@ class ModelDownloadPolicyTest {
         assertTrue(
             ModelDownloadPolicy.canDownload(
                 model = ModelCatalog.default().recommended,
-                offlineOnly = true,
+                localDictationOnly = true,
                 userInitiated = true,
                 activeDownloadId = "other-model",
             ) is ModelDownloadDecision.Blocked,

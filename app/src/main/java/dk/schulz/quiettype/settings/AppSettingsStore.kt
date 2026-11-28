@@ -15,7 +15,7 @@ class AppSettingsStore(
         mapOf(
             OnboardingComplete to preferences.getString(OnboardingComplete, null).orEmpty(),
             DictationInteractionKey to preferences.getString(DictationInteractionKey, null).orEmpty(),
-            OfflineOnly to preferences.getString(OfflineOnly, null).orEmpty(),
+            LocalDictationOnly to preferences.getString(LocalDictationOnly, null).orEmpty(),
             TranscriptHistoryEnabled to preferences.getString(TranscriptHistoryEnabled, null).orEmpty(),
             LiveSentenceInsertionEnabled to preferences.getString(LiveSentenceInsertionEnabled, null).orEmpty(),
             CorrectionModelEnabled to preferences.getString(CorrectionModelEnabled, null).orEmpty(),
@@ -59,7 +59,7 @@ class AppSettingsStore(
         private const val PreferencesName = "quiettype_settings"
         private const val OnboardingComplete = "onboardingComplete"
         private const val DictationInteractionKey = "dictationInteraction"
-        private const val OfflineOnly = "offlineOnly"
+        private const val LocalDictationOnly = "localDictationOnly"
         private const val TranscriptHistoryEnabled = "transcriptHistoryEnabled"
         private const val LiveSentenceInsertionEnabled = "liveSentenceInsertionEnabled"
         private const val CorrectionModelEnabled = "correctionModelEnabled"
