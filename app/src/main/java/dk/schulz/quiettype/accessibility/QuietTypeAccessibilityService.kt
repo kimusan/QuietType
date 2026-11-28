@@ -3,10 +3,8 @@ package dk.schulz.quiettype.accessibility
 import android.accessibilityservice.AccessibilityService
 import android.annotation.SuppressLint
 import android.app.AlertDialog
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.graphics.PixelFormat
-import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -18,7 +16,6 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Toast
 import androidx.annotation.ColorInt
-import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import dk.schulz.quiettype.AppGraph
 import dk.schulz.quiettype.QuietTypeApplication
@@ -36,6 +33,8 @@ import dk.schulz.quiettype.history.DictationHistoryStore
 import dk.schulz.quiettype.settings.AppSettingsStore
 import dk.schulz.quiettype.settings.DictationInteraction
 import dk.schulz.quiettype.settings.OverlayColorPreset
+import dk.schulz.quiettype.util.buildQuietTypeNotification
+import dk.schulz.quiettype.util.ensureNotificationChannel
 import dk.schulz.quiettype.util.hasMicrophonePermission
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -521,13 +520,11 @@ class QuietTypeAccessibilityService : AccessibilityService() {
     @SuppressLint("MissingPermission")
     private fun showServiceReadyNotification() {
         ensureNotificationChannel()
-        val notification = NotificationCompat.Builder(this, ServiceChannelId)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle(getString(R.string.overlay_notification_title))
-            .setContentText(getString(R.string.overlay_notification_text))
-            .setOngoing(true)
-            .setSilent(true)
-            .build()
+        val notification = buildQuietTypeNotification(
+            channelId = ServiceChannelId,
+            titleRes = R.string.overlay_notification_title,
+            text = getString(R.string.overlay_notification_text),
+        )
         runCatching {
             getSystemService(NotificationManager::class.java).notify(ServiceNotificationId, notification)
         }
@@ -540,19 +537,11 @@ class QuietTypeAccessibilityService : AccessibilityService() {
     }
 
     private fun ensureNotificationChannel() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-        val manager = getSystemService(NotificationManager::class.java)
-        if (manager.getNotificationChannel(ServiceChannelId) == null) {
-            manager.createNotificationChannel(
-                NotificationChannel(
-                    ServiceChannelId,
-                    getString(R.string.overlay_notification_channel_name),
-                    NotificationManager.IMPORTANCE_LOW,
-                ).apply {
-                    description = getString(R.string.overlay_notification_channel_description)
-                },
-            )
-        }
+        ensureNotificationChannel(
+            channelId = ServiceChannelId,
+            nameRes = R.string.overlay_notification_channel_name,
+            descriptionRes = R.string.overlay_notification_channel_description,
+        )
     }
 
     private fun overlayLayoutParams(): WindowManager.LayoutParams {

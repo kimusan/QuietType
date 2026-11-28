@@ -1,8 +1,6 @@
 package dk.schulz.quiettype.dictation
 
 import android.annotation.SuppressLint
-import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
 import android.content.ComponentCallbacks2
@@ -10,10 +8,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.media.AudioRecord
-import android.os.Build
 import android.os.Debug
 import android.os.IBinder
-import androidx.core.app.NotificationCompat
 import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import com.k2fsa.sherpa.onnx.OfflineStream
 import com.k2fsa.sherpa.onnx.OnlineRecognizer
@@ -27,6 +23,8 @@ import dk.schulz.quiettype.models.ModelRuntimeKind
 import dk.schulz.quiettype.models.VoiceModel
 import dk.schulz.quiettype.settings.AppSettings
 import dk.schulz.quiettype.settings.AppSettingsStore
+import dk.schulz.quiettype.util.buildQuietTypeNotification
+import dk.schulz.quiettype.util.ensureNotificationChannel
 import dk.schulz.quiettype.util.hasMicrophonePermission
 import android.util.Log
 import java.io.File
@@ -97,7 +95,14 @@ class QuietTypeRecordingService : Service() {
         }
 
         ensureNotificationChannel()
-        startForeground(NotificationId, buildNotification(getString(R.string.dictation_notification_listening)))
+        startForeground(
+            NotificationId,
+            buildQuietTypeNotification(
+                channelId = ChannelId,
+                titleRes = R.string.dictation_notification_title,
+                text = getString(R.string.dictation_notification_listening),
+            ),
+        )
         startRecognitionSession()
         return START_NOT_STICKY
     }
@@ -521,33 +526,23 @@ class QuietTypeRecordingService : Service() {
     private fun notifyStatus(message: String) {
         ensureNotificationChannel()
         runCatching {
-            getSystemService(NotificationManager::class.java).notify(NotificationId, buildNotification(message))
+            getSystemService(NotificationManager::class.java).notify(
+                NotificationId,
+                buildQuietTypeNotification(
+                    channelId = ChannelId,
+                    titleRes = R.string.dictation_notification_title,
+                    text = message,
+                ),
+            )
         }
     }
 
-    private fun buildNotification(message: String): Notification = NotificationCompat.Builder(this, ChannelId)
-        .setSmallIcon(R.drawable.ic_launcher_foreground)
-        .setContentTitle(getString(R.string.dictation_notification_title))
-        .setContentText(message)
-        .setOngoing(true)
-        .setSilent(true)
-        .build()
-
     private fun ensureNotificationChannel() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-        val manager = getSystemService(NotificationManager::class.java)
-        val existing = manager.getNotificationChannel(ChannelId)
-        if (existing == null) {
-            manager.createNotificationChannel(
-                NotificationChannel(
-                    ChannelId,
-                    getString(R.string.dictation_notification_channel_name),
-                    NotificationManager.IMPORTANCE_LOW,
-                ).apply {
-                    description = getString(R.string.dictation_notification_channel_description)
-                },
-            )
-        }
+        ensureNotificationChannel(
+            channelId = ChannelId,
+            nameRes = R.string.dictation_notification_channel_name,
+            descriptionRes = R.string.dictation_notification_channel_description,
+        )
     }
 
     companion object {

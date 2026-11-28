@@ -1,0 +1,47 @@
+package dk.schulz.quiettype.util
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.Context
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import dk.schulz.quiettype.R
+
+/**
+ * Shared notification plumbing for the two services (dictation foreground
+ * notification and accessibility ready notification), previously duplicated
+ * with per-service copies of the same channel/builder code.
+ */
+
+fun Context.ensureNotificationChannel(
+    channelId: String,
+    nameRes: Int,
+    descriptionRes: Int,
+) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+    val manager = getSystemService(NotificationManager::class.java)
+    if (manager.getNotificationChannel(channelId) == null) {
+        manager.createNotificationChannel(
+            NotificationChannel(
+                channelId,
+                getString(nameRes),
+                NotificationManager.IMPORTANCE_LOW,
+            ).apply {
+                description = getString(descriptionRes)
+            },
+        )
+    }
+}
+
+fun Context.buildQuietTypeNotification(
+    channelId: String,
+    titleRes: Int,
+    text: String,
+): Notification = NotificationCompat.Builder(this, channelId)
+    .setSmallIcon(R.drawable.ic_launcher_foreground)
+    .setContentTitle(getString(titleRes))
+    .setContentText(text)
+    .setOngoing(true)
+    .setSilent(true)
+    .build()
