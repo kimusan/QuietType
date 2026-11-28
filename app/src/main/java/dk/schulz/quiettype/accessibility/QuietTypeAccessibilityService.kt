@@ -187,7 +187,7 @@ class QuietTypeAccessibilityService : AccessibilityService() {
             setPadding(dp(3), dp(2), dp(3), dp(2))
         }
         val handle = overlayPart("☰").apply {
-            contentDescription = "Drag QuietType floating dictation controls"
+            contentDescription = getString(R.string.overlay_content_drag)
             setOnTouchListener(
                 OverlayMoveTouchListener(
                     windowManager = windowManager,
@@ -205,12 +205,12 @@ class QuietTypeAccessibilityService : AccessibilityService() {
                 ),
             )
         }
-        val correct = overlayPart("Fix").apply {
-            contentDescription = "Correct text in the focused field"
+        val correct = overlayPart(getString(R.string.overlay_action_fix)).apply {
+            contentDescription = getString(R.string.overlay_content_fix)
             setOnClickListener { correctFocusedFieldText() }
         }
         val hide = overlayPart("×").apply {
-            contentDescription = "Hide QuietType for this field"
+            contentDescription = getString(R.string.overlay_content_hide)
             setOnClickListener { confirmHideCurrentTarget() }
         }
         container.addView(handle)
@@ -280,23 +280,20 @@ class QuietTypeAccessibilityService : AccessibilityService() {
     private fun confirmHideCurrentTarget() {
         val target = lastFocusedSnapshot?.let(HiddenFieldTarget::bestFor)
         if (target == null) {
-            showToast("QuietType cannot identify this field well enough to hide it.")
+            showToast(getString(R.string.hide_unidentified_field))
             return
         }
         val dialog = AlertDialog.Builder(this)
-            .setTitle("Hide QuietType here?")
-            .setMessage(
-                "QuietType will stop showing the floating button for ${target.displayName}. " +
-                    "You can re-enable it from Settings.",
-            )
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Hide here") { _, _ ->
+            .setTitle(getString(R.string.hide_dialog_title))
+            .setMessage(getString(R.string.hide_dialog_message, target.displayName))
+            .setNegativeButton(getString(R.string.hide_dialog_cancel), null)
+            .setPositiveButton(getString(R.string.hide_dialog_confirm)) { _, _ ->
                 val settings = settingsStore.load()
                 if (settings.hiddenTargets.none { it == target }) {
                     settingsStore.save(settings.copy(hiddenTargets = settings.hiddenTargets + target))
                 }
                 hideOverlay(stopRecording = true)
-                showToast("QuietType hidden for ${target.displayName}.")
+                showToast(getString(R.string.hide_done, target.displayName))
             }
             .create()
         dialog.window?.setType(WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY)
@@ -306,7 +303,7 @@ class QuietTypeAccessibilityService : AccessibilityService() {
     private fun correctFocusedFieldText() {
         val focusedNode = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
         if (focusedNode == null) {
-            showToast("No editable text field is focused.")
+            showToast(getString(R.string.no_editable_field_focused))
             return
         }
 
@@ -326,7 +323,7 @@ class QuietTypeAccessibilityService : AccessibilityService() {
 
         isCorrectionRunning = true
         keepActiveOverlayVisible()
-        showToast("Fixing focused text…")
+        showToast(getString(R.string.fixing_focused_text))
 
         Thread {
             val result = correctionPipeline.correct(request, settings)
@@ -346,20 +343,20 @@ class QuietTypeAccessibilityService : AccessibilityService() {
         try {
             when (result) {
                 is CorrectionExecutionResult.Blocked -> {
-                    showToast("QuietType did not correct text: ${result.draft.blockReason}.")
+                    showToast(getString(R.string.correction_failed_template, blockReasonText(result.draft.blockReason)))
                     return
                 }
 
                 is CorrectionExecutionResult.Corrected -> {
                     val draft = result.draft
                     if (!draft.canCorrect) {
-                        showToast("QuietType did not correct text: ${draft.blockReason}.")
+                        showToast(getString(R.string.correction_failed_template, blockReasonText(draft.blockReason)))
                         return
                     }
 
                     val focusedNode = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
                     if (focusedNode == null) {
-                        showToast("Correction finished, but no editable text field is focused.")
+                        showToast(getString(R.string.correction_finished_no_field))
                         return
                     }
 
@@ -369,7 +366,7 @@ class QuietTypeAccessibilityService : AccessibilityService() {
                             eventClassName = focusedNode.className?.toString(),
                         )
                         if (!currentSnapshot.matchesCorrectionTarget(originalSnapshot)) {
-                            showToast("Focused field changed before Fix completed.")
+                            showToast(getString(R.string.correction_field_changed))
                             return
                         }
 
@@ -390,12 +387,12 @@ class QuietTypeAccessibilityService : AccessibilityService() {
                             showToast(
                                 when {
                                     result.usedFallback && result.attemptedModelName != null ->
-                                        "${result.attemptedModelName} failed; used ${result.backendLabel}."
-                                    else -> "Corrected focused text with ${result.backendLabel}."
+                                        getString(R.string.correction_fallback_template, result.attemptedModelName, result.backendLabel)
+                                    else -> getString(R.string.corrected_with_template, result.backendLabel)
                                 },
                             )
                         } else {
-                            showToast("This field does not accept accessibility text correction.")
+                            showToast(getString(R.string.correction_not_supported))
                         }
                     } finally {
                         focusedNode.recycle()
@@ -417,7 +414,7 @@ class QuietTypeAccessibilityService : AccessibilityService() {
     private fun insertTranscriptIntoFocusedField(transcript: String, recordHistory: Boolean) {
         val focusedNode = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
         if (focusedNode == null) {
-            showToast("No editable text field is focused.")
+            showToast(getString(R.string.no_editable_field_focused))
             return
         }
 
@@ -437,7 +434,7 @@ class QuietTypeAccessibilityService : AccessibilityService() {
                 ),
             )
             if (!draft.canInsert) {
-                showToast("QuietType did not insert text: ${draft.blockReason}.")
+                showToast(getString(R.string.insertion_failed_template, blockReasonText(draft.blockReason)))
                 return
             }
 
@@ -462,10 +459,10 @@ class QuietTypeAccessibilityService : AccessibilityService() {
                     )
                     // Live segments insert silently; only the final insert gets
                     // a confirmation so live dictation does not spam toasts.
-                    showToast("Inserted QuietType dictation.")
+                    showToast(getString(R.string.inserted_dictation))
                 }
             } else {
-                showToast("This field does not accept accessibility text insertion.")
+                showToast(getString(R.string.insertion_not_supported))
             }
         } finally {
             focusedNode.recycle()
@@ -474,6 +471,25 @@ class QuietTypeAccessibilityService : AccessibilityService() {
 
     private fun showToast(message: String) {
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+    }
+
+    /**
+     * Block reasons are enum values; users get a readable phrase instead of
+     * the enum name, resolved through resources so it translates with the UI.
+     */
+    private fun blockReasonText(reason: TextInsertionBlockReason): String = when (reason) {
+        TextInsertionBlockReason.None -> ""
+        TextInsertionBlockReason.NotEditable -> getString(R.string.block_reason_not_editable)
+        TextInsertionBlockReason.SensitiveField -> getString(R.string.block_reason_sensitive_field)
+        TextInsertionBlockReason.EmptyTranscript -> getString(R.string.block_reason_empty_transcript)
+    }
+
+    private fun blockReasonText(reason: TextCorrectionBlockReason): String = when (reason) {
+        TextCorrectionBlockReason.None -> ""
+        TextCorrectionBlockReason.NotEditable -> getString(R.string.block_reason_not_editable)
+        TextCorrectionBlockReason.SensitiveField -> getString(R.string.block_reason_sensitive_field)
+        TextCorrectionBlockReason.EmptyText -> getString(R.string.block_reason_empty_text)
+        TextCorrectionBlockReason.NoChange -> getString(R.string.block_reason_no_change)
     }
 
     private fun persistOverlayPosition(position: OverlayPosition) {
@@ -501,7 +517,7 @@ class QuietTypeAccessibilityService : AccessibilityService() {
 
     private fun startDictationRecording() {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            showToast("Allow microphone in QuietType before dictating.")
+            showToast(getString(R.string.mic_permission_needed))
             isDictationRecording = false
             return
         }
@@ -517,7 +533,7 @@ class QuietTypeAccessibilityService : AccessibilityService() {
         }.onFailure { error ->
             isDictationRecording = false
             keepActiveOverlayVisible()
-            showToast("QuietType could not start dictation: ${error.message ?: error::class.java.simpleName}")
+            showToast(getString(R.string.start_dictation_failed_template, error.message ?: error::class.java.simpleName))
         }
     }
 
@@ -541,15 +557,15 @@ class QuietTypeAccessibilityService : AccessibilityService() {
     }
 
     private fun overlayLabel(@Suppress("UNUSED_PARAMETER") detection: FocusedFieldDetection, state: OverlayDictationState): String =
-        QuietTypeAccessibilityPresentation.overlayLabel(state = state)
+        getString(QuietTypeAccessibilityPresentation.overlayLabel(state = state))
 
     @SuppressLint("MissingPermission")
     private fun showServiceReadyNotification() {
         ensureNotificationChannel()
         val notification = NotificationCompat.Builder(this, ServiceChannelId)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle(QuietTypeAccessibilityPresentation.NotificationTitle)
-            .setContentText(QuietTypeAccessibilityPresentation.NotificationText)
+            .setContentTitle(getString(R.string.overlay_notification_title))
+            .setContentText(getString(R.string.overlay_notification_text))
             .setOngoing(true)
             .setSilent(true)
             .build()
@@ -571,10 +587,10 @@ class QuietTypeAccessibilityService : AccessibilityService() {
             manager.createNotificationChannel(
                 NotificationChannel(
                     ServiceChannelId,
-                    "QuietType accessibility",
+                    getString(R.string.overlay_notification_channel_name),
                     NotificationManager.IMPORTANCE_LOW,
                 ).apply {
-                    description = "Shows when the QuietType accessibility floating button service is enabled."
+                    description = getString(R.string.overlay_notification_channel_description)
                 },
             )
         }

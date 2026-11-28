@@ -272,11 +272,17 @@ private fun SectionNavigationBar(
     modifier: Modifier = Modifier,
 ) {
     NavigationBar(modifier = modifier.fillMaxWidth()) {
-        listOf("Setup", "Settings", "Models", "History", "About").forEachIndexed { index, label ->
+        listOf(
+            R.string.nav_setup,
+            R.string.nav_settings,
+            R.string.nav_models,
+            R.string.nav_history,
+            R.string.nav_about,
+        ).forEachIndexed { index, labelRes ->
             NavigationBarItem(
                 selected = selectedSection == index,
                 onClick = { onSelectedSectionChange(index) },
-                label = { Text(label) },
+                label = { Text(stringResource(labelRes)) },
                 icon = { Text(sectionIcon(index)) },
             )
         }
@@ -298,7 +304,7 @@ private fun QuietTypeOnboardingScreen(
     totalSteps: Int,
     permissionStatus: OnboardingPermissionStatus,
     canContinue: Boolean,
-    blockedReason: String?,
+    blockedReason: Int?,
     onBack: () -> Unit,
     onNext: () -> Unit,
     onStepAction: (OnboardingAction) -> Unit,
@@ -314,18 +320,18 @@ private fun QuietTypeOnboardingScreen(
             modifier = Modifier.fillMaxWidth(),
         )
         Text(
-            text = step.eyebrow,
+            text = stringResource(step.eyebrow),
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.primary,
             fontWeight = FontWeight.SemiBold,
         )
         Text(
-            text = step.title,
+            text = stringResource(step.title),
             style = MaterialTheme.typography.headlineMedium,
             textAlign = TextAlign.Center,
         )
         Text(
-            text = step.body,
+            text = stringResource(step.body),
             style = MaterialTheme.typography.bodyLarge,
             textAlign = TextAlign.Center,
         )
@@ -335,7 +341,7 @@ private fun QuietTypeOnboardingScreen(
             ),
         ) {
             Text(
-                text = onboardingHelpText(step),
+                text = stringResource(onboardingHelpText(step)),
                 modifier = Modifier.padding(16.dp),
                 style = MaterialTheme.typography.bodyMedium,
             )
@@ -345,7 +351,7 @@ private fun QuietTypeOnboardingScreen(
                 onClick = { onStepAction(step.action) },
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(OnboardingActionLabel.forStep(step, permissionStatus))
+                Text(stringResource(OnboardingActionLabel.forStep(step, permissionStatus)))
             }
         }
         Row(
@@ -357,14 +363,14 @@ private fun QuietTypeOnboardingScreen(
                 enabled = currentStep > 0,
                 modifier = Modifier.weight(1f),
             ) {
-                Text("Back")
+                Text(stringResource(R.string.onboarding_back))
             }
             Button(
                 onClick = onNext,
                 enabled = canContinue,
                 modifier = Modifier.weight(1f),
             ) {
-                Text(step.primaryAction)
+                Text(stringResource(step.primaryAction))
             }
         }
         if (!canContinue && blockedReason != null) {
@@ -376,7 +382,7 @@ private fun QuietTypeOnboardingScreen(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
-                    text = blockedReason,
+                    text = stringResource(blockedReason),
                     modifier = Modifier.padding(16.dp),
                     style = MaterialTheme.typography.bodyMedium,
                 )
@@ -385,15 +391,11 @@ private fun QuietTypeOnboardingScreen(
     }
 }
 
-private fun onboardingHelpText(step: OnboardingStep): String = when (step.action) {
-    OnboardingAction.OpenAccessibilitySettings ->
-        "Android will open system settings. Choose QuietType, enable the service, then return here and use the Settings screen test field to see the real floating button."
-    OnboardingAction.RequestMicrophonePermission ->
-        "Android will show the microphone permission dialog now. Accepting it only grants access; QuietType uses the microphone later when you hold or toggle the floating dictation button."
-    OnboardingAction.OpenModels ->
-        "The Models screen shows the default multilingual Parakeet model, checksum, size, and download action. Verified sherpa archives are unpacked into private runtime files and marked prepared for offline dictation."
-    OnboardingAction.None ->
-        "No permission is requested on this step. Continue when you are ready."
+private fun onboardingHelpText(step: OnboardingStep): Int = when (step.action) {
+    OnboardingAction.OpenAccessibilitySettings -> R.string.onboarding_help_accessibility
+    OnboardingAction.RequestMicrophonePermission -> R.string.onboarding_help_microphone
+    OnboardingAction.OpenModels -> R.string.onboarding_help_models
+    OnboardingAction.None -> R.string.onboarding_help_none
 }
 
 @Composable
@@ -413,12 +415,12 @@ private fun QuietTypeSettingsPreview(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Text(
-            text = "Settings preview",
+            text = stringResource(R.string.settings_preview),
             style = MaterialTheme.typography.headlineMedium,
         )
         SettingSwitchCard(
-            title = "Tap to toggle dictation",
-            body = "Off means hold-to-talk. This choice is saved locally now and will control recording behavior later.",
+            title = stringResource(R.string.settings_tap_to_toggle_title),
+            body = stringResource(R.string.settings_tap_to_toggle_body),
             checked = appSettings.dictationInteraction == DictationInteraction.TapToToggle,
             onCheckedChange = { enabled ->
                 onSettingsChange(
@@ -429,8 +431,8 @@ private fun QuietTypeSettingsPreview(
             },
         )
         SettingSwitchCard(
-            title = "Experimental live insertion",
-            body = "Insert stable words or phrases while QuietType is still listening. Experimental: streaming models and chunked offline Danish models now emit stable local deltas before stop.",
+            title = stringResource(R.string.settings_live_insertion_title),
+            body = stringResource(R.string.settings_live_insertion_body),
             checked = appSettings.liveSentenceInsertionEnabled,
             onCheckedChange = { enabled ->
                 onSettingsChange(appSettings.copy(liveSentenceInsertionEnabled = enabled))
@@ -438,9 +440,9 @@ private fun QuietTypeSettingsPreview(
         )
         val selectedVoiceModel = ModelCatalogState.default().catalog.modelById(appSettings.selectedModelId)
         if (selectedVoiceModel?.runtime?.kind == ModelRuntimeKind.SherpaOnnxOfflineWhisper) {
-            SettingsSectionCard(title = "Preferred Whisper language") {
+            SettingsSectionCard(title = stringResource(R.string.settings_whisper_language_title)) {
                 Text(
-                    text = "Whisper can bias recognition toward a language for short utterances. Automatic keeps multilingual detection on.",
+                    text = stringResource(R.string.settings_whisper_language_body),
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -456,10 +458,10 @@ private fun QuietTypeSettingsPreview(
                 }
             }
         }
-        SettingsSectionCard(title = "Fix text model") {
+        SettingsSectionCard(title = stringResource(R.string.settings_fix_model_title)) {
             SettingSwitchRow(
-                title = "Use local correction model",
-                body = "When enabled, Fix uses the selected local correction model when it is downloaded and available. If the model runtime fails or returns unusable output, QuietType falls back to built-in cleanup.",
+                title = stringResource(R.string.settings_fix_model_use_title),
+                body = stringResource(R.string.settings_fix_model_use_body),
                 checked = appSettings.correctionModelEnabled,
                 onCheckedChange = { enabled ->
                     onSettingsChange(appSettings.copy(correctionModelEnabled = enabled))
@@ -467,35 +469,36 @@ private fun QuietTypeSettingsPreview(
             )
             val selectedCorrectionModel = CorrectionModelCatalog.default().modelById(appSettings.selectedCorrectionModelId)
             Text(
-                text = selectedCorrectionModel?.let { "Selected: ${it.name}" } ?: "Selected: Fast local cleanup",
+                text = selectedCorrectionModel?.let { stringResource(R.string.settings_selected_model, it.name) }
+                    ?: stringResource(R.string.settings_selected_fast_cleanup),
                 style = MaterialTheme.typography.bodyMedium,
             )
             Text(
-                text = "Download, switch, or delete correction models from the Models screen.",
+                text = stringResource(R.string.settings_fix_model_manage_hint),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         SettingSwitchCard(
-            title = "Save local dictation history",
-            body = "Off by default. When enabled, successful final dictations are saved only in private app storage so you can copy or delete them from History.",
+            title = stringResource(R.string.settings_history_title),
+            body = stringResource(R.string.settings_history_body),
             checked = appSettings.transcriptHistoryEnabled,
             onCheckedChange = { enabled ->
                 onSettingsChange(appSettings.copy(transcriptHistoryEnabled = enabled))
             },
         )
         SettingSwitchCard(
-            title = "Offline dictation only",
-            body = "Dictation stays on this device. Explicit model downloads can still use HTTPS when you tap Download on the Models screen.",
+            title = stringResource(R.string.settings_offline_only_title),
+            body = stringResource(R.string.settings_offline_only_body),
             checked = appSettings.offlineOnly,
             onCheckedChange = { enabled ->
                 onSettingsChange(appSettings.copy(offlineOnly = enabled))
             },
         )
 
-        SettingsSectionCard(title = "Floating button color") {
+        SettingsSectionCard(title = stringResource(R.string.settings_overlay_color_title)) {
             Text(
-                text = "Choose a preset color for the QuietType floating button. Listening still uses red so recording is obvious.",
+                text = stringResource(R.string.settings_overlay_color_body),
                 style = MaterialTheme.typography.bodyMedium,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -509,14 +512,14 @@ private fun QuietTypeSettingsPreview(
             }
         }
 
-        SettingsSectionCard(title = "Hidden fields and apps") {
+        SettingsSectionCard(title = stringResource(R.string.settings_hidden_targets_title)) {
             Text(
-                text = "Use the × button on the floating control to hide QuietType for a detected app, screen, or field. Remove entries here to show it again.",
+                text = stringResource(R.string.settings_hidden_targets_body),
                 style = MaterialTheme.typography.bodyMedium,
             )
             if (appSettings.hiddenTargets.isEmpty()) {
                 Text(
-                    text = "No hidden targets yet.",
+                    text = stringResource(R.string.settings_hidden_targets_empty),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -534,7 +537,7 @@ private fun QuietTypeSettingsPreview(
                                 fontWeight = FontWeight.SemiBold,
                             )
                             Text(
-                                text = "Scope: ${target.scope.label}",
+                                text = stringResource(R.string.settings_hidden_target_scope, target.scope.label),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -546,7 +549,7 @@ private fun QuietTypeSettingsPreview(
                                 )
                             },
                         ) {
-                            Text("Remove")
+                            Text(stringResource(R.string.remove))
                         }
                     }
                 }
@@ -554,17 +557,22 @@ private fun QuietTypeSettingsPreview(
         }
 
 
-        SettingsSectionCard(title = "Floating button test") {
+        SettingsSectionCard(title = stringResource(R.string.settings_overlay_test_title)) {
             Text(
-                text = QuietTypeAccessibilityPresentation.statusText(isAccessibilityEnabled),
+                text = stringResource(QuietTypeAccessibilityPresentation.statusText(isAccessibilityEnabled)),
                 style = MaterialTheme.typography.bodyMedium,
             )
             OutlinedButton(onClick = onOpenAccessibilitySettings, modifier = Modifier.fillMaxWidth()) {
-                Text(if (isAccessibilityEnabled) "Accessibility settings" else "Enable Accessibility service")
+                Text(
+                    stringResource(
+                        if (isAccessibilityEnabled) R.string.settings_open_accessibility_settings
+                        else R.string.settings_enable_accessibility_service,
+                    ),
+                )
             }
             if (!dictationState.hasMicrophonePermission) {
                 OutlinedButton(onClick = onRequestMicrophonePermission, modifier = Modifier.fillMaxWidth()) {
-                    Text("Allow microphone")
+                    Text(stringResource(R.string.onboarding_action_allow_microphone))
                 }
             }
             QuietTypeOverlayTestField(
@@ -586,15 +594,15 @@ private fun DebugSessionMetricsCard() {
     var lines by remember { mutableStateOf(SessionMetricsHistory.snapshot()) }
     var copied by remember { mutableStateOf(false) }
     val context = LocalContext.current
-    SettingsSectionCard(title = "Session metrics (debug)") {
+    SettingsSectionCard(title = stringResource(R.string.settings_session_metrics_title)) {
         Text(
-            text = "Timing summaries of recent dictation sessions — durations, counts, and model names only, never transcript content. Used by the on-device benchmark procedure (docs/BENCHMARKS.md).",
+            text = stringResource(R.string.settings_session_metrics_body),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (lines.isEmpty()) {
             Text(
-                text = "No sessions recorded yet. Run a dictation, then refresh.",
+                text = stringResource(R.string.settings_session_metrics_empty),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -612,7 +620,7 @@ private fun DebugSessionMetricsCard() {
                 lines = SessionMetricsHistory.snapshot()
                 copied = false
             }) {
-                Text("Refresh")
+                Text(stringResource(R.string.refresh))
             }
             OutlinedButton(
                 onClick = {
@@ -623,14 +631,14 @@ private fun DebugSessionMetricsCard() {
                 },
                 enabled = lines.isNotEmpty(),
             ) {
-                Text(if (copied) "Copied" else "Copy")
+                Text(stringResource(if (copied) R.string.copied else R.string.copy))
             }
             OutlinedButton(onClick = {
                 SessionMetricsHistory.clear()
                 lines = emptyList()
                 copied = false
             }) {
-                Text("Clear")
+                Text(stringResource(R.string.clear))
             }
         }
     }
@@ -655,18 +663,18 @@ private fun QuietTypeModelsScreen(
     modelPendingDelete?.let { model ->
         AlertDialog(
             onDismissRequest = { modelPendingDelete = null },
-            title = { Text("Delete downloaded model?") },
-            text = { Text("This removes ${model.name} from private app storage. You can download it again later.") },
+            title = { Text(stringResource(R.string.models_delete_dialog_title)) },
+            text = { Text(stringResource(R.string.models_delete_dialog_body, model.name)) },
             confirmButton = {
                 TextButton(
                     onClick = {
                         modelPendingDelete = null
                         onDeleteModel(model.id)
                     },
-                ) { Text("Delete") }
+                ) { Text(stringResource(R.string.delete)) }
             },
             dismissButton = {
-                TextButton(onClick = { modelPendingDelete = null }) { Text("Cancel") }
+                TextButton(onClick = { modelPendingDelete = null }) { Text(stringResource(R.string.cancel)) }
             },
         )
     }
@@ -676,26 +684,26 @@ private fun QuietTypeModelsScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Text(
-            text = "Local models",
+            text = stringResource(R.string.models_local_title),
             style = MaterialTheme.typography.headlineMedium,
         )
         Text(
-            text = "Pick a speech profile, or choose Custom for the full list.",
+            text = stringResource(R.string.models_local_body),
             style = MaterialTheme.typography.bodyLarge,
         )
-        SettingsSectionCard(title = "Language profile") {
+        SettingsSectionCard(title = stringResource(R.string.models_language_profile_title)) {
             modelCatalogState.catalog.languageProfiles.forEach { profile ->
                 val recommendedModel = profile.defaultModelId?.let { modelCatalogState.catalog.modelById(it) }
                 val selected = profile.id == modelCatalogState.selectedLanguageProfile.id
                 LanguageProfileRow(
                     profile = profile,
                     selected = selected,
-                    recommendedModelName = recommendedModel?.name ?: "Manual selection",
+                    recommendedModelName = recommendedModel?.name ?: stringResource(R.string.models_manual_selection),
                     installLabel = recommendedModel?.let { model ->
                         val downloaded = modelCatalogState.downloadedModelIds.contains(model.id)
                         val prepared = modelCatalogState.preparedModelIds.contains(model.id)
                         model.statusLabel(downloaded = downloaded, prepared = prepared, downloadable = model.isOfflineCapable)
-                    } ?: "shows full list",
+                    } ?: stringResource(R.string.models_shows_full_list),
                     enabled = !isModelDownloadActive,
                     onSelect = { onSelectLanguageProfile(profile.id) },
                 )
@@ -703,7 +711,7 @@ private fun QuietTypeModelsScreen(
         }
         modelDownloadStatus?.let { status ->
             StatusCard(
-                title = "Model download status",
+                title = stringResource(R.string.models_download_status_title),
                 body = status,
             )
         }
@@ -722,7 +730,8 @@ private fun QuietTypeModelsScreen(
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
                 Text(
-                    text = progress.percent?.let { "Download progress: $it%" } ?: "Download progress: receiving data…",
+                    text = progress.percent?.let { stringResource(R.string.models_download_progress_percent, it) }
+                        ?: stringResource(R.string.models_download_progress_receiving),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -730,7 +739,7 @@ private fun QuietTypeModelsScreen(
         }
         if (modelCatalogState.isCustomModelSelection) {
             Text(
-                text = "Custom speech models",
+                text = stringResource(R.string.models_custom_title),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
             )
@@ -767,7 +776,7 @@ private fun QuietTypeModelsScreen(
                                 style = MaterialTheme.typography.bodySmall,
                             )
                             Text(
-                                text = "${model.engine} · ${model.language} · ~${model.sizeMegabytes} MB",
+                                text = stringResource(R.string.models_summary_line, model.engine, model.language, model.sizeMegabytes),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -775,7 +784,7 @@ private fun QuietTypeModelsScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                if (selected) StatusChip("Selected")
+                                if (selected) StatusChip(stringResource(R.string.models_chip_selected))
                                 StatusChip(model.statusLabel(downloaded = downloaded, prepared = prepared, downloadable = downloadable))
                             }
                             Row(
@@ -787,14 +796,14 @@ private fun QuietTypeModelsScreen(
                                     enabled = !selected && !isModelDownloadActive,
                                     modifier = Modifier.weight(1f),
                                 ) {
-                                    Text(if (selected) "Selected" else "Select")
+                                    Text(stringResource(if (selected) R.string.models_chip_selected else R.string.models_select))
                                 }
                                 if (downloaded) {
                                     OutlinedButton(
                                         onClick = { modelPendingDelete = model },
                                         enabled = !isModelDownloadActive,
                                         modifier = Modifier.weight(1f),
-                                    ) { Text("Delete") }
+                                    ) { Text(stringResource(R.string.delete)) }
                                 } else {
                                     Button(
                                         onClick = { onDownloadModel(model.id) },
@@ -802,11 +811,13 @@ private fun QuietTypeModelsScreen(
                                         modifier = Modifier.weight(1f),
                                     ) {
                                         Text(
-                                            when {
-                                                isModelDownloadActive -> "Busy"
-                                                downloadable -> "Download"
-                                                else -> "Unavailable"
-                                            },
+                                            stringResource(
+                                                when {
+                                                    isModelDownloadActive -> R.string.models_busy
+                                                    downloadable -> R.string.models_download
+                                                    else -> R.string.models_unavailable
+                                                },
+                                            ),
                                         )
                                     }
                                 }
@@ -818,12 +829,12 @@ private fun QuietTypeModelsScreen(
         }
 
         Text(
-            text = "Correction models",
+            text = stringResource(R.string.models_correction_title),
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
         )
         Text(
-            text = "Selecting a correction model saves it immediately and downloads it if needed. When correction is enabled, Fix tries the selected local model first and falls back to built-in cleanup if the runtime fails.",
+            text = stringResource(R.string.models_correction_body),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -858,7 +869,7 @@ private fun QuietTypeModelsScreen(
                             style = MaterialTheme.typography.bodySmall,
                         )
                         Text(
-                            text = "${model.engine} · ~${model.sizeMegabytes} MB",
+                            text = stringResource(R.string.models_correction_summary_line, model.engine, model.sizeMegabytes),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -866,14 +877,16 @@ private fun QuietTypeModelsScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            if (selected) StatusChip("Selected")
+                            if (selected) StatusChip(stringResource(R.string.models_chip_selected))
                             StatusChip(
-                                when {
-                                    model.isDeterministic -> "built in"
-                                    downloaded -> "downloaded"
-                                    model.isDownloadable -> "not downloaded"
-                                    else -> "not available"
-                                },
+                                stringResource(
+                                    when {
+                                        model.isDeterministic -> R.string.models_correction_built_in
+                                        downloaded -> R.string.models_correction_downloaded
+                                        model.isDownloadable -> R.string.models_correction_not_downloaded
+                                        else -> R.string.models_correction_not_available
+                                    },
+                                ),
                             )
                         }
                         Row(
@@ -886,13 +899,15 @@ private fun QuietTypeModelsScreen(
                                 modifier = Modifier.weight(1f),
                             ) {
                                 Text(
-                                    when {
-                                        model.isDeterministic && selected -> "Selected"
-                                        model.isDeterministic -> "Use"
-                                        selected && downloaded -> "Selected"
-                                        model.isDownloadable -> "Use + download"
-                                        else -> "Unavailable"
-                                    },
+                                    stringResource(
+                                        when {
+                                            model.isDeterministic && selected -> R.string.models_chip_selected
+                                            model.isDeterministic -> R.string.models_correction_use
+                                            selected && downloaded -> R.string.models_chip_selected
+                                            model.isDownloadable -> R.string.models_correction_use_download
+                                            else -> R.string.models_unavailable
+                                        },
+                                    ),
                                 )
                             }
                             if (!model.isDeterministic && downloaded) {
@@ -900,7 +915,7 @@ private fun QuietTypeModelsScreen(
                                     onClick = { onDeleteCorrectionModel(model.id) },
                                     enabled = !isModelDownloadActive,
                                     modifier = Modifier.weight(1f),
-                                ) { Text("Delete") }
+                                ) { Text(stringResource(R.string.delete)) }
                             }
                         }
                     }
@@ -950,7 +965,7 @@ private fun LanguageProfileRow(
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Text(
-                    text = "Recommended: $recommendedModelName",
+                    text = stringResource(R.string.models_recommended_template, recommendedModelName),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -961,12 +976,12 @@ private fun LanguageProfileRow(
                 )
             }
             if (selected) {
-                StatusChip("Active")
+                StatusChip(stringResource(R.string.models_chip_active))
             } else {
                 OutlinedButton(
                     onClick = onSelect,
                     enabled = enabled,
-                ) { Text("Use") }
+                ) { Text(stringResource(R.string.models_use)) }
             }
         }
     }
@@ -980,12 +995,15 @@ private fun StatusChip(label: String) {
     )
 }
 
-private fun VoiceModel.statusLabel(downloaded: Boolean, prepared: Boolean, downloadable: Boolean): String = when {
-    prepared -> "prepared for dictation"
-    downloaded -> "downloaded archive · preparation pending"
-    !downloadable -> "benchmark/reference only · not downloadable in app"
-    else -> "not downloaded"
-}
+@Composable
+private fun VoiceModel.statusLabel(downloaded: Boolean, prepared: Boolean, downloadable: Boolean): String = stringResource(
+    when {
+        prepared -> R.string.model_status_prepared
+        downloaded -> R.string.model_status_downloaded_pending
+        !downloadable -> R.string.model_status_reference_only
+        else -> R.string.model_status_not_downloaded
+    },
+)
 
 @Composable
 private fun StatusCard(
@@ -1044,8 +1062,8 @@ private fun QuietTypeOverlayTestField(
         value = testText,
         onValueChange = { testText = it },
         modifier = Modifier.fillMaxWidth(),
-        label = { Text("Floating button test field") },
-        placeholder = { Text("Tap here to show the Accessibility floating button") },
+        label = { Text(stringResource(R.string.test_field_label)) },
+        placeholder = { Text(stringResource(R.string.test_field_placeholder)) },
     )
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -1056,14 +1074,14 @@ private fun QuietTypeOverlayTestField(
             enabled = dictationState.hasMicrophonePermission && !dictationState.isRecording,
             modifier = Modifier.weight(1f),
         ) {
-            Text("Start test")
+            Text(stringResource(R.string.test_start))
         }
         OutlinedButton(
             onClick = onStopRecordingShell,
             enabled = dictationState.isRecording,
             modifier = Modifier.weight(1f),
         ) {
-            Text("Stop")
+            Text(stringResource(R.string.test_stop))
         }
     }
     Text(
@@ -1149,15 +1167,16 @@ private fun SettingSwitchCard(
     }
 }
 
-private fun yesNo(value: Boolean): String = if (value) "yes" else "no"
-
-private fun microphoneStatusText(state: DictationSessionState): String = when {
-    state.isRecording -> "Local dictation is active with a foreground microphone notification. Audio capture stays on-device."
-    !state.hasMicrophonePermission && state.blockReason == DictationBlockReason.MicrophonePermissionMissing ->
-        "Microphone permission is required before local dictation can start."
-    !state.hasMicrophonePermission -> "Microphone permission has not been granted yet."
-    else -> "Microphone permission granted. Dictation is idle until you hold or toggle the mic button."
-}
+@Composable
+private fun microphoneStatusText(state: DictationSessionState): String = stringResource(
+    when {
+        state.isRecording -> R.string.mic_status_recording
+        !state.hasMicrophonePermission && state.blockReason == DictationBlockReason.MicrophonePermissionMissing ->
+            R.string.mic_status_permission_required
+        !state.hasMicrophonePermission -> R.string.mic_status_not_granted
+        else -> R.string.mic_status_idle
+    },
+)
 
 @Composable
 private fun QuietTypeHistoryScreen(
@@ -1174,39 +1193,35 @@ private fun QuietTypeHistoryScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Text(
-            text = "Dictation history",
+            text = stringResource(R.string.history_title),
             style = MaterialTheme.typography.headlineMedium,
         )
-        SettingsSectionCard(title = "Privacy-first history") {
+        SettingsSectionCard(title = stringResource(R.string.history_privacy_title)) {
             Text(
-                text = if (historyEnabled) {
-                    "History is on. QuietType saves successful final dictations locally on this device only. Raw audio is never stored."
-                } else {
-                    "History is off by default. Enable it only if you want local copies of successful final dictations for copying later."
-                },
+                text = stringResource(
+                    if (historyEnabled) R.string.history_privacy_on else R.string.history_privacy_off,
+                ),
                 style = MaterialTheme.typography.bodyMedium,
             )
             if (!historyEnabled) {
                 Button(onClick = onEnableHistory, modifier = Modifier.fillMaxWidth()) {
-                    Text("Enable local history")
+                    Text(stringResource(R.string.history_enable))
                 }
             }
         }
         if (historyEntries.isEmpty()) {
             StatusCard(
-                title = "No saved dictations",
-                body = if (historyEnabled) {
-                    "New successful final dictations will appear here."
-                } else {
-                    "Turn on local history to save future dictations."
-                },
+                title = stringResource(R.string.history_empty_title),
+                body = stringResource(
+                    if (historyEnabled) R.string.history_empty_on else R.string.history_empty_off,
+                ),
             )
         } else {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End,
             ) {
-                OutlinedButton(onClick = onClearHistory) { Text("Clear all") }
+                OutlinedButton(onClick = onClearHistory) { Text(stringResource(R.string.history_clear_all)) }
             }
             historyEntries.forEach { entry ->
                 Card(modifier = Modifier.fillMaxWidth()) {
@@ -1230,11 +1245,11 @@ private fun QuietTypeHistoryScreen(
                             OutlinedButton(
                                 onClick = { onCopyHistoryEntry(entry) },
                                 modifier = Modifier.weight(1f),
-                            ) { Text("Copy") }
+                            ) { Text(stringResource(R.string.copy)) }
                             OutlinedButton(
                                 onClick = { onDeleteHistoryEntry(entry.id) },
                                 modifier = Modifier.weight(1f),
-                            ) { Text("Delete") }
+                            ) { Text(stringResource(R.string.delete)) }
                         }
                     }
                 }
@@ -1255,57 +1270,57 @@ private fun QuietTypeAboutScreen(modifier: Modifier = Modifier) {
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        SettingsSectionCard(title = "🎙️ What QuietType does") {
+        SettingsSectionCard(title = stringResource(R.string.about_what_title)) {
             Text(
-                text = "QuietType is a privacy-first Android dictation app by Kim Schulz. It stays out of the way until an editable field is focused, then offers a compact floating microphone control for on-device dictation.",
+                text = stringResource(R.string.about_what_body),
                 style = MaterialTheme.typography.bodyMedium,
             )
-            AboutBullet("Shows only when an editable field can receive text.")
-            AboutBullet("Uses local ASR models for dictation instead of cloud transcription.")
-            AboutBullet("Keeps model downloads explicit and user-started.")
+            AboutBullet(stringResource(R.string.about_bullet_show))
+            AboutBullet(stringResource(R.string.about_bullet_local_asr))
+            AboutBullet(stringResource(R.string.about_bullet_downloads))
         }
 
-        SettingsSectionCard(title = "🛡️ Privacy posture") {
-            AboutBullet("No telemetry or analytics are built into this app.")
-            AboutBullet("Audio capture runs through Android foreground recording controls.")
-            AboutBullet("Downloaded models live in private app storage and can be deleted from Models.")
+        SettingsSectionCard(title = stringResource(R.string.about_privacy_title)) {
+            AboutBullet(stringResource(R.string.about_privacy_bullet_telemetry))
+            AboutBullet(stringResource(R.string.about_privacy_bullet_foreground))
+            AboutBullet(stringResource(R.string.about_privacy_bullet_storage))
         }
 
-        SettingsSectionCard(title = "📚 Project resources") {
+        SettingsSectionCard(title = stringResource(R.string.about_resources_title)) {
             AboutLink(
                 icon = "⌂",
-                label = "Project source",
+                label = stringResource(R.string.about_link_source),
                 url = "https://github.com/kimusan/QuietType",
                 onOpen = uriHandler::openUri,
             )
             AboutLink(
                 icon = "🛡",
-                label = "Privacy policy",
+                label = stringResource(R.string.about_link_privacy),
                 url = "https://github.com/kimusan/QuietType/blob/main/PRIVACY.md",
                 onOpen = uriHandler::openUri,
             )
             AboutLink(
                 icon = "⚖",
-                label = "License",
+                label = stringResource(R.string.about_link_license),
                 url = "https://github.com/kimusan/QuietType/blob/main/LICENSE",
                 onOpen = uriHandler::openUri,
             )
             AboutLink(
                 icon = "📄",
-                label = "Third-party notices",
+                label = stringResource(R.string.about_link_notices),
                 url = "https://github.com/kimusan/QuietType/blob/main/THIRD_PARTY_NOTICES.md",
                 onOpen = uriHandler::openUri,
             )
         }
 
-        SettingsSectionCard(title = "ℹ️ Version") {
+        SettingsSectionCard(title = stringResource(R.string.about_version_title)) {
             Text(
                 text = BuildConfig.VERSION_NAME,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
             )
             Text(
-                text = "Current focus: reliable local ASR, clear onboarding, transparent model downloads, and a minimal keyboard-adjacent workflow.",
+                text = stringResource(R.string.about_version_focus),
                 style = MaterialTheme.typography.bodyMedium,
             )
         }

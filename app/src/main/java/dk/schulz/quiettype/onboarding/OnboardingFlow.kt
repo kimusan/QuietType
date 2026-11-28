@@ -1,5 +1,8 @@
 package dk.schulz.quiettype.onboarding
 
+import androidx.annotation.StringRes
+import dk.schulz.quiettype.R
+
 enum class OnboardingStepId {
     Welcome,
     Privacy,
@@ -17,12 +20,13 @@ enum class OnboardingAction {
 
 data class OnboardingStep(
     val id: OnboardingStepId,
-    val eyebrow: String,
-    val title: String,
-    val body: String,
-    val primaryAction: String = "Continue",
+    @StringRes val eyebrow: Int,
+    @StringRes val title: Int,
+    @StringRes val body: Int,
+    @StringRes val primaryAction: Int = R.string.onboarding_action_continue,
     val action: OnboardingAction = OnboardingAction.None,
-    val actionLabel: String = "",
+    // 0 ("no resource") when [action] is None; never resolved in that case.
+    @StringRes val actionLabel: Int = 0,
 )
 
 data class OnboardingPermissionStatus(
@@ -32,19 +36,20 @@ data class OnboardingPermissionStatus(
 )
 
 object OnboardingActionLabel {
-    fun forStep(step: OnboardingStep, status: OnboardingPermissionStatus): String = when (step.action) {
+    @StringRes
+    fun forStep(step: OnboardingStep, status: OnboardingPermissionStatus): Int = when (step.action) {
         OnboardingAction.OpenAccessibilitySettings -> if (status.isAccessibilityEnabled) {
-            "Accessibility already enabled"
+            R.string.onboarding_status_accessibility_enabled
         } else {
             step.actionLabel
         }
         OnboardingAction.RequestMicrophonePermission -> if (status.hasMicrophonePermission) {
-            "Microphone already allowed"
+            R.string.onboarding_status_microphone_allowed
         } else {
             step.actionLabel
         }
         OnboardingAction.OpenModels -> if (status.isSelectedModelReady) {
-            "Model ready"
+            R.string.onboarding_status_model_ready
         } else {
             step.actionLabel
         }
@@ -73,21 +78,22 @@ data class OnboardingFlow(
     fun canContinueFrom(index: Int, status: OnboardingPermissionStatus): Boolean =
         blockedReason(index, status) == null
 
-    fun blockedReason(index: Int, status: OnboardingPermissionStatus): String? = when (currentStep(index).id) {
+    @StringRes
+    fun blockedReason(index: Int, status: OnboardingPermissionStatus): Int? = when (currentStep(index).id) {
         OnboardingStepId.InteractionMode -> if (status.isAccessibilityEnabled) {
             null
         } else {
-            "Enable QuietType in Android Accessibility settings before continuing."
+            R.string.onboarding_block_accessibility
         }
         OnboardingStepId.Microphone -> if (status.hasMicrophonePermission) {
             null
         } else {
-            "Allow microphone access before continuing."
+            R.string.onboarding_block_microphone
         }
         OnboardingStepId.OfflineModel -> if (status.isSelectedModelReady) {
             null
         } else {
-            "Download and prepare a dictation model before finishing setup."
+            R.string.onboarding_block_model
         }
         else -> null
     }
@@ -99,41 +105,41 @@ data class OnboardingFlow(
             steps = listOf(
                 OnboardingStep(
                     id = OnboardingStepId.Welcome,
-                    eyebrow = "Step 1 of 5",
-                    title = "Private voice dictation for any text field.",
-                    body = "QuietType will appear only when you need it, next to your normal keyboard, so typing still works as usual.",
-                    primaryAction = "Start setup",
+                    eyebrow = R.string.onboarding_step_1_of_5,
+                    title = R.string.onboarding_welcome_title,
+                    body = R.string.onboarding_welcome_body,
+                    primaryAction = R.string.onboarding_welcome_primary,
                 ),
                 OnboardingStep(
                     id = OnboardingStepId.Privacy,
-                    eyebrow = "Step 2 of 5",
-                    title = "Your voice stays on this phone.",
-                    body = "QuietType is designed for offline speech recognition, no telemetry, and no transcript history by default.",
+                    eyebrow = R.string.onboarding_step_2_of_5,
+                    title = R.string.onboarding_privacy_title,
+                    body = R.string.onboarding_privacy_body,
                 ),
                 OnboardingStep(
                     id = OnboardingStepId.InteractionMode,
-                    eyebrow = "Step 3 of 5",
-                    title = "Enable the floating mic button.",
-                    body = "QuietType uses Android Accessibility to notice focused editable fields and place a draggable mic button beside the keyboard. This permission must be enabled manually in Android settings.",
+                    eyebrow = R.string.onboarding_step_3_of_5,
+                    title = R.string.onboarding_interaction_title,
+                    body = R.string.onboarding_interaction_body,
                     action = OnboardingAction.OpenAccessibilitySettings,
-                    actionLabel = "Open Accessibility settings",
+                    actionLabel = R.string.onboarding_action_open_accessibility,
                 ),
                 OnboardingStep(
                     id = OnboardingStepId.Microphone,
-                    eyebrow = "Step 4 of 5",
-                    title = "Allow microphone access.",
-                    body = "QuietType asks for microphone access only when you explicitly tap this step. Audio capture is local and starts later only while you hold or toggle the floating dictation button.",
+                    eyebrow = R.string.onboarding_step_4_of_5,
+                    title = R.string.onboarding_microphone_title,
+                    body = R.string.onboarding_microphone_body,
                     action = OnboardingAction.RequestMicrophonePermission,
-                    actionLabel = "Allow microphone",
+                    actionLabel = R.string.onboarding_action_allow_microphone,
                 ),
                 OnboardingStep(
                     id = OnboardingStepId.OfflineModel,
-                    eyebrow = "Step 5 of 5",
-                    title = "Choose an offline model.",
-                    body = "QuietType defaults to a compact multilingual model candidate. Open Models to review language coverage, size, license notes, and checksum before downloading.",
-                    primaryAction = "Finish setup",
+                    eyebrow = R.string.onboarding_step_5_of_5,
+                    title = R.string.onboarding_model_title,
+                    body = R.string.onboarding_model_body,
+                    primaryAction = R.string.onboarding_model_primary,
                     action = OnboardingAction.OpenModels,
-                    actionLabel = "Open Models",
+                    actionLabel = R.string.onboarding_action_open_models,
                 ),
             ),
         )

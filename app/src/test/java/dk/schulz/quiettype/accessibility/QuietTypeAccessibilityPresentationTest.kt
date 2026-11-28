@@ -1,41 +1,32 @@
 package dk.schulz.quiettype.accessibility
 
+import dk.schulz.quiettype.R
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class QuietTypeAccessibilityPresentationTest {
     @Test
-    fun notificationCopyExplainsFloatingButtonReadiness() {
-        assertEquals("QuietType floating button ready", QuietTypeAccessibilityPresentation.NotificationTitle)
-        assertTrue(QuietTypeAccessibilityPresentation.NotificationText.contains("editable fields"))
-        assertTrue(QuietTypeAccessibilityPresentation.NotificationText.contains("mic button"))
-    }
-
-    @Test
     fun statusCopyReflectsAccessibilityEnablement() {
-        assertTrue(QuietTypeAccessibilityPresentation.statusText(isEnabled = true).contains("enabled"))
-        assertTrue(QuietTypeAccessibilityPresentation.statusText(isEnabled = true).contains("floating mic button"))
-        assertTrue(QuietTypeAccessibilityPresentation.statusText(isEnabled = false).contains("not enabled"))
-        assertTrue(QuietTypeAccessibilityPresentation.statusText(isEnabled = false).contains("Accessibility settings"))
+        assertEquals(R.string.accessibility_status_enabled, QuietTypeAccessibilityPresentation.statusText(isEnabled = true))
+        assertEquals(R.string.accessibility_status_disabled, QuietTypeAccessibilityPresentation.statusText(isEnabled = false))
     }
 
     @Test
     fun overlayLabelShowsOnlyDictationStateWithoutAppOrFieldName() {
         assertEquals(
-            "🎙",
+            R.string.overlay_label_idle,
             QuietTypeAccessibilityPresentation.overlayLabel(state = OverlayDictationState.Idle),
         )
         assertEquals(
-            "● Listening",
+            R.string.overlay_label_listening,
             QuietTypeAccessibilityPresentation.overlayLabel(state = OverlayDictationState.Listening),
         )
         assertEquals(
-            "⏳ Thinking",
+            R.string.overlay_label_processing,
             QuietTypeAccessibilityPresentation.overlayLabel(state = OverlayDictationState.Processing),
         )
         assertEquals(
-            "✨ Fixing",
+            R.string.overlay_label_fixing,
             QuietTypeAccessibilityPresentation.overlayLabel(state = OverlayDictationState.Fixing),
         )
     }

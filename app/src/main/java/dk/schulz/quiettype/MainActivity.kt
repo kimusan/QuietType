@@ -17,6 +17,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import android.widget.Toast
 import androidx.core.content.ContextCompat
+import dk.schulz.quiettype.R
 import dk.schulz.quiettype.accessibility.QuietTypeAccessibilityService
 import dk.schulz.quiettype.correction.CorrectionModel
 import dk.schulz.quiettype.correction.CorrectionModelCatalog
@@ -156,7 +157,7 @@ class MainActivity : ComponentActivity() {
                             correctionModelEnabled = if (appSettings.selectedCorrectionModelId == modelId) false else appSettings.correctionModelEnabled,
                         ),
                     )
-                    modelDownloadStatus = "Deleted local correction model for ${model.name}."
+                    modelDownloadStatus = getString(R.string.model_deleted_correction_template, model.name)
                     modelDownloadProgress = null
                 },
                 onCopyHistoryEntry = { entry ->
@@ -179,7 +180,7 @@ class MainActivity : ComponentActivity() {
                             modelRootDirectory = filesDir.resolve("models"),
                         ).delete(model)
                     }
-                    modelDownloadStatus = "Deleted local files for $modelId."
+                    modelDownloadStatus = getString(R.string.model_deleted_files_template, modelId)
                     modelDownloadProgress = null
                     val updated = ModelCatalogReducer.deleteModel(modelCatalogState(), modelId)
                     saveSettings(
@@ -217,7 +218,7 @@ class MainActivity : ComponentActivity() {
             )
         }.onFailure { error ->
             dictationState = dictationState.copy(
-                failureReason = "QuietType could not start dictation: ${error.message ?: error::class.java.simpleName}.",
+                failureReason = getString(R.string.start_dictation_failed_template, error.message ?: error::class.java.simpleName),
             )
         }
     }
@@ -232,7 +233,7 @@ class MainActivity : ComponentActivity() {
     private fun copyHistoryEntry(entry: DictationHistoryEntry) {
         val clipboard = getSystemService(ClipboardManager::class.java)
         clipboard.setPrimaryClip(ClipData.newPlainText("QuietType dictation", entry.text))
-        Toast.makeText(this, "Copied dictation history entry.", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, getString(R.string.history_entry_copied), Toast.LENGTH_SHORT).show()
     }
 
     private fun hasMicrophonePermission(): Boolean = ContextCompat.checkSelfPermission(
@@ -269,13 +270,13 @@ class MainActivity : ComponentActivity() {
         onSettingsReady: (AppSettings) -> Unit,
     ) {
         if (activeModelDownloadId != null) {
-            modelDownloadStatus = "A model download is already running. Wait for it to finish before starting another."
+            modelDownloadStatus = getString(R.string.download_already_running)
             modelDownloadProgress = null
             return
         }
         val downloadable = model.asDownloadableVoiceModel() ?: return
         activeModelDownloadId = model.id
-        modelDownloadStatus = "Starting download for ${model.name}…"
+        modelDownloadStatus = getString(R.string.download_starting_template, model.name)
         modelDownloadProgress = ModelDownloadProgress(
             modelId = model.id,
             bytesRead = 0L,
@@ -295,7 +296,11 @@ class MainActivity : ComponentActivity() {
                 runOnUiThread {
                     activeModelDownloadId = null
                     modelDownloadProgress = null
-                    modelDownloadStatus = "Download failed for ${model.name}: ${error.message ?: error::class.java.simpleName}."
+                    modelDownloadStatus = getString(
+                        R.string.download_failed_template,
+                        model.name,
+                        error.message ?: error::class.java.simpleName,
+                    )
                 }
                 return@Thread
             }
@@ -312,15 +317,15 @@ class MainActivity : ComponentActivity() {
                                 correctionModelEnabled = true,
                             ),
                         )
-                        modelDownloadStatus = "Verified and stored ${model.name}. QuietType will use it for Fix when correction is enabled, and fall back to built-in cleanup if the model runtime fails."
+                        modelDownloadStatus = getString(R.string.correction_model_verified_template, model.name)
                     }
 
                     is ModelArtifactInstallResult.ChecksumMismatch -> {
-                        modelDownloadStatus = "Checksum mismatch for ${model.name}; deleted the downloaded file and did not keep it."
+                        modelDownloadStatus = getString(R.string.checksum_mismatch_not_kept_template, model.name)
                     }
 
                     is ModelArtifactInstallResult.InstallFailed -> {
-                        modelDownloadStatus = "Could not store ${model.name}: ${result.reason}."
+                        modelDownloadStatus = getString(R.string.could_not_store_template, model.name, result.reason)
                     }
                 }
             }
@@ -355,7 +360,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         activeModelDownloadId = model.id
-        modelDownloadStatus = "Starting download for ${model.name}…"
+        modelDownloadStatus = getString(R.string.download_starting_template, model.name)
         modelDownloadProgress = ModelDownloadProgress(
             modelId = model.id,
             bytesRead = 0L,
@@ -375,7 +380,11 @@ class MainActivity : ComponentActivity() {
                 runOnUiThread {
                     activeModelDownloadId = null
                     modelDownloadProgress = null
-                    modelDownloadStatus = "Download failed for ${model.name}: ${error.message ?: error::class.java.simpleName}."
+                    modelDownloadStatus = getString(
+                        R.string.download_failed_template,
+                        model.name,
+                        error.message ?: error::class.java.simpleName,
+                    )
                 }
                 return@Thread
             }
@@ -396,9 +405,9 @@ class MainActivity : ComponentActivity() {
                             downloaded
                         }
                         modelDownloadStatus = if (result.installState == ModelInstallState.PreparedForDictation) {
-                            "Verified and prepared ${model.name}. QuietType can use it for offline dictation."
+                            getString(R.string.model_verified_prepared_template, model.name)
                         } else {
-                            "Verified and stored ${model.name}. Runtime preparation is still required before dictation."
+                            getString(R.string.model_verified_stored_template, model.name)
                         }
                         onSettingsReady(
                             appSettings.copy(
@@ -410,11 +419,11 @@ class MainActivity : ComponentActivity() {
                     }
 
                     is ModelArtifactInstallResult.ChecksumMismatch -> {
-                        modelDownloadStatus = "Checksum mismatch for ${model.name}; deleted the downloaded file and did not mark it downloaded."
+                        modelDownloadStatus = getString(R.string.checksum_mismatch_not_marked_template, model.name)
                     }
 
                     is ModelArtifactInstallResult.InstallFailed -> {
-                        modelDownloadStatus = "Could not prepare ${model.name}: ${result.reason}."
+                        modelDownloadStatus = getString(R.string.could_not_prepare_template, model.name, result.reason)
                     }
                 }
             }

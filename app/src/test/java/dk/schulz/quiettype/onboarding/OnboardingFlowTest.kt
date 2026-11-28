@@ -1,5 +1,6 @@
 package dk.schulz.quiettype.onboarding
 
+import dk.schulz.quiettype.R
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -28,10 +29,10 @@ class OnboardingFlowTest {
     fun onboardingActionsHaveUserFacingLabels() {
         val actionableSteps = OnboardingFlow.default().steps.filter { it.action != OnboardingAction.None }
 
-        assertTrue(actionableSteps.all { it.actionLabel.isNotBlank() })
-        assertTrue(actionableSteps.any { it.actionLabel.contains("Accessibility") })
-        assertTrue(actionableSteps.any { it.actionLabel.contains("microphone", ignoreCase = true) })
-        assertTrue(actionableSteps.any { it.actionLabel.contains("models", ignoreCase = true) })
+        assertTrue(actionableSteps.all { it.actionLabel != 0 })
+        assertEquals(R.string.onboarding_action_open_accessibility, actionableSteps.first { it.action == OnboardingAction.OpenAccessibilitySettings }.actionLabel)
+        assertEquals(R.string.onboarding_action_allow_microphone, actionableSteps.first { it.action == OnboardingAction.RequestMicrophonePermission }.actionLabel)
+        assertEquals(R.string.onboarding_action_open_models, actionableSteps.first { it.action == OnboardingAction.OpenModels }.actionLabel)
     }
 
     @Test
@@ -43,21 +44,21 @@ class OnboardingFlowTest {
         )
 
         assertEquals(
-            "Accessibility already enabled",
+            R.string.onboarding_status_accessibility_enabled,
             OnboardingActionLabel.forStep(
                 step = OnboardingFlow.default().steps.first { it.id == OnboardingStepId.InteractionMode },
                 status = status,
             ),
         )
         assertEquals(
-            "Microphone already allowed",
+            R.string.onboarding_status_microphone_allowed,
             OnboardingActionLabel.forStep(
                 step = OnboardingFlow.default().steps.first { it.id == OnboardingStepId.Microphone },
                 status = status,
             ),
         )
         assertEquals(
-            "Model ready",
+            R.string.onboarding_status_model_ready,
             OnboardingActionLabel.forStep(
                 step = OnboardingFlow.default().steps.first { it.id == OnboardingStepId.OfflineModel },
                 status = status,
@@ -96,9 +97,9 @@ class OnboardingFlowTest {
             isSelectedModelReady = false,
         )
 
-        assertEquals("Enable QuietType in Android Accessibility settings before continuing.", flow.blockedReason(flow.indexOf(OnboardingStepId.InteractionMode), status))
-        assertEquals("Allow microphone access before continuing.", flow.blockedReason(flow.indexOf(OnboardingStepId.Microphone), status))
-        assertEquals("Download and prepare a dictation model before finishing setup.", flow.blockedReason(flow.indexOf(OnboardingStepId.OfflineModel), status))
+        assertEquals(R.string.onboarding_block_accessibility, flow.blockedReason(flow.indexOf(OnboardingStepId.InteractionMode), status))
+        assertEquals(R.string.onboarding_block_microphone, flow.blockedReason(flow.indexOf(OnboardingStepId.Microphone), status))
+        assertEquals(R.string.onboarding_block_model, flow.blockedReason(flow.indexOf(OnboardingStepId.OfflineModel), status))
     }
 
 }

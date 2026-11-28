@@ -1,5 +1,8 @@
 package dk.schulz.quiettype.accessibility
 
+import androidx.annotation.StringRes
+import dk.schulz.quiettype.R
+
 enum class OverlayDictationState {
     Idle,
     Listening,
@@ -8,20 +11,19 @@ enum class OverlayDictationState {
 }
 
 object QuietTypeAccessibilityPresentation {
-    const val NotificationTitle = "QuietType floating button ready"
-    const val NotificationText = "QuietType is watching for editable fields locally. Tap a text field to show the mic button."
-
-    fun statusText(isEnabled: Boolean): String = if (isEnabled) {
-        "Accessibility service enabled. Tap any editable text field to show the QuietType floating mic button."
+    @StringRes
+    fun statusText(isEnabled: Boolean): Int = if (isEnabled) {
+        R.string.accessibility_status_enabled
     } else {
-        "Accessibility service not enabled. Open Android Accessibility settings and enable QuietType."
+        R.string.accessibility_status_disabled
     }
 
-    fun overlayLabel(state: OverlayDictationState): String = when (state) {
-        OverlayDictationState.Idle -> "🎙"
-        OverlayDictationState.Listening -> "● Listening"
-        OverlayDictationState.Processing -> "⏳ Thinking"
-        OverlayDictationState.Fixing -> "✨ Fixing"
+    @StringRes
+    fun overlayLabel(state: OverlayDictationState): Int = when (state) {
+        OverlayDictationState.Idle -> R.string.overlay_label_idle
+        OverlayDictationState.Listening -> R.string.overlay_label_listening
+        OverlayDictationState.Processing -> R.string.overlay_label_processing
+        OverlayDictationState.Fixing -> R.string.overlay_label_fixing
     }
 
     fun stateAfterStopRequested(wasRecording: Boolean): OverlayDictationState = if (wasRecording) {

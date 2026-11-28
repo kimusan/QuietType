@@ -1,4 +1,229 @@
 <resources>
     <string name="app_name">QuietType</string>
     <string name="accessibility_service_description">Shows the QuietType microphone control when editable text fields are focused, then inserts locally recognized dictation text after explicit user action.</string>
+
+    <!-- Onboarding -->
+    <string name="onboarding_step_1_of_5">Step 1 of 5</string>
+    <string name="onboarding_step_2_of_5">Step 2 of 5</string>
+    <string name="onboarding_step_3_of_5">Step 3 of 5</string>
+    <string name="onboarding_step_4_of_5">Step 4 of 5</string>
+    <string name="onboarding_step_5_of_5">Step 5 of 5</string>
+    <string name="onboarding_action_continue">Continue</string>
+    <string name="onboarding_welcome_title">Private voice dictation for any text field.</string>
+    <string name="onboarding_welcome_body">QuietType will appear only when you need it, next to your normal keyboard, so typing still works as usual.</string>
+    <string name="onboarding_welcome_primary">Start setup</string>
+    <string name="onboarding_privacy_title">Your voice stays on this phone.</string>
+    <string name="onboarding_privacy_body">QuietType is designed for offline speech recognition, no telemetry, and no transcript history by default.</string>
+    <string name="onboarding_interaction_title">Enable the floating mic button.</string>
+    <string name="onboarding_interaction_body">QuietType uses Android Accessibility to notice focused editable fields and place a draggable mic button beside the keyboard. This permission must be enabled manually in Android settings.</string>
+    <string name="onboarding_action_open_accessibility">Open Accessibility settings</string>
+    <string name="onboarding_microphone_title">Allow microphone access.</string>
+    <string name="onboarding_microphone_body">QuietType asks for microphone access only when you explicitly tap this step. Audio capture is local and starts later only while you hold or toggle the floating dictation button.</string>
+    <string name="onboarding_action_allow_microphone">Allow microphone</string>
+    <string name="onboarding_model_title">Choose an offline model.</string>
+    <string name="onboarding_model_body">QuietType defaults to a compact multilingual model candidate. Open Models to review language coverage, size, license notes, and checksum before downloading.</string>
+    <string name="onboarding_model_primary">Finish setup</string>
+    <string name="onboarding_action_open_models">Open Models</string>
+    <string name="onboarding_status_accessibility_enabled">Accessibility already enabled</string>
+    <string name="onboarding_status_microphone_allowed">Microphone already allowed</string>
+    <string name="onboarding_status_model_ready">Model ready</string>
+    <string name="onboarding_block_accessibility">Enable QuietType in Android Accessibility settings before continuing.</string>
+    <string name="onboarding_block_microphone">Allow microphone access before continuing.</string>
+    <string name="onboarding_block_model">Download and prepare a dictation model before finishing setup.</string>
+    <string name="onboarding_help_accessibility">Android will open system settings. Choose QuietType, enable the service, then return here and use the Settings screen test field to see the real floating button.</string>
+    <string name="onboarding_help_microphone">Android will show the microphone permission dialog now. Accepting it only grants access; QuietType uses the microphone later when you hold or toggle the floating dictation button.</string>
+    <string name="onboarding_help_models">The Models screen shows the default multilingual Parakeet model, checksum, size, and download action. Verified sherpa archives are unpacked into private runtime files and marked prepared for offline dictation.</string>
+    <string name="onboarding_help_none">No permission is requested on this step. Continue when you are ready.</string>
+    <string name="onboarding_back">Back</string>
+
+    <!-- Navigation -->
+    <string name="nav_setup">Setup</string>
+    <string name="nav_settings">Settings</string>
+    <string name="nav_models">Models</string>
+    <string name="nav_history">History</string>
+    <string name="nav_about">About</string>
+
+    <!-- Accessibility service / overlay -->
+    <string name="accessibility_status_enabled">Accessibility service enabled. Tap any editable text field to show the QuietType floating mic button.</string>
+    <string name="accessibility_status_disabled">Accessibility service not enabled. Open Android Accessibility settings and enable QuietType.</string>
+    <string name="overlay_label_idle">🎙</string>
+    <string name="overlay_label_listening">● Listening</string>
+    <string name="overlay_label_processing">⏳ Thinking</string>
+    <string name="overlay_label_fixing">✨ Fixing</string>
+    <string name="overlay_action_fix">Fix</string>
+    <string name="overlay_content_drag">Drag QuietType floating dictation controls</string>
+    <string name="overlay_content_fix">Correct text in the focused field</string>
+    <string name="overlay_content_hide">Hide QuietType for this field</string>
+    <string name="overlay_notification_title">QuietType floating button ready</string>
+    <string name="overlay_notification_text">QuietType is watching for editable fields locally. Tap a text field to show the mic button.</string>
+    <string name="overlay_notification_channel_name">QuietType accessibility</string>
+    <string name="overlay_notification_channel_description">Shows when the QuietType accessibility floating button service is enabled.</string>
+    <string name="hide_unidentified_field">QuietType cannot identify this field well enough to hide it.</string>
+    <string name="hide_dialog_title">Hide QuietType here?</string>
+    <string name="hide_dialog_message">QuietType will stop showing the floating button for %1$s. You can re-enable it from Settings.</string>
+    <string name="hide_dialog_cancel">Cancel</string>
+    <string name="hide_dialog_confirm">Hide here</string>
+    <string name="hide_done">QuietType hidden for %1$s.</string>
+    <string name="no_editable_field_focused">No editable text field is focused.</string>
+    <string name="fixing_focused_text">Fixing focused text…</string>
+    <string name="correction_failed_template">QuietType did not correct text: %1$s.</string>
+    <string name="correction_finished_no_field">Correction finished, but no editable text field is focused.</string>
+    <string name="correction_field_changed">Focused field changed before Fix completed.</string>
+    <string name="correction_fallback_template">%1$s failed; used %2$s.</string>
+    <string name="corrected_with_template">Corrected focused text with %1$s.</string>
+    <string name="correction_not_supported">This field does not accept accessibility text correction.</string>
+    <string name="insertion_failed_template">QuietType did not insert text: %1$s.</string>
+    <string name="inserted_dictation">Inserted QuietType dictation.</string>
+    <string name="insertion_not_supported">This field does not accept accessibility text insertion.</string>
+    <string name="mic_permission_needed">Allow microphone in QuietType before dictating.</string>
+    <string name="start_dictation_failed_template">QuietType could not start dictation: %1$s</string>
+    <string name="block_reason_not_editable">the focused field is not editable</string>
+    <string name="block_reason_sensitive_field">the focused field looks sensitive</string>
+    <string name="block_reason_empty_transcript">nothing was heard</string>
+    <string name="block_reason_empty_text">the focused field has no text to fix</string>
+    <string name="block_reason_no_change">no changes were needed</string>
+
+    <!-- Dictation recording service -->
+    <string name="dictation_status_processing">Processing QuietType dictation locally.</string>
+    <string name="dictation_notification_listening">Listening locally with QuietType.</string>
+    <string name="dictation_notification_title">QuietType dictation</string>
+    <string name="dictation_notification_channel_name">QuietType dictation</string>
+    <string name="dictation_notification_channel_description">Shows when QuietType microphone capture is active.</string>
+    <string name="dictation_failed_no_model">No dictation model is selected. Pick one on the Models screen.</string>
+    <string name="dictation_failed_model_not_ready">Download and prepare %1$s before dictating.</string>
+    <string name="dictation_failed_mic_open">Could not open microphone for QuietType.</string>
+    <string name="dictation_failed_model_unsupported">%1$s is not supported for dictation yet.</string>
+    <string name="dictation_failed_no_speech">QuietType heard no speech to transcribe.</string>
+    <string name="dictation_failed_stopped_template">QuietType dictation stopped: %1$s.</string>
+    <string name="dictation_status_dictating_template">QuietType is dictating with %1$s.</string>
+    <string name="dictation_status_limit_template">QuietType reached the %1$d-second offline dictation limit. Processing locally.</string>
+
+    <!-- Model management (MainActivity) -->
+    <string name="model_deleted_correction_template">Deleted local correction model for %1$s.</string>
+    <string name="model_deleted_files_template">Deleted local files for %1$s.</string>
+    <string name="download_already_running">A model download is already running. Wait for it to finish before starting another.</string>
+    <string name="download_starting_template">Starting download for %1$s…</string>
+    <string name="download_failed_template">Download failed for %1$s: %2$s.</string>
+    <string name="correction_model_verified_template">Verified and stored %1$s. QuietType will use it for Fix when correction is enabled, and fall back to built-in cleanup if the model runtime fails.</string>
+    <string name="checksum_mismatch_not_kept_template">Checksum mismatch for %1$s; deleted the downloaded file and did not keep it.</string>
+    <string name="could_not_store_template">Could not store %1$s: %2$s.</string>
+    <string name="model_verified_prepared_template">Verified and prepared %1$s. QuietType can use it for offline dictation.</string>
+    <string name="model_verified_stored_template">Verified and stored %1$s. Runtime preparation is still required before dictation.</string>
+    <string name="checksum_mismatch_not_marked_template">Checksum mismatch for %1$s; deleted the downloaded file and did not mark it downloaded.</string>
+    <string name="could_not_prepare_template">Could not prepare %1$s: %2$s.</string>
+    <string name="history_entry_copied">Copied dictation history entry.</string>
+
+    <!-- Common buttons -->
+    <string name="cancel">Cancel</string>
+    <string name="copy">Copy</string>
+    <string name="copied">Copied</string>
+    <string name="clear">Clear</string>
+    <string name="delete">Delete</string>
+    <string name="remove">Remove</string>
+    <string name="refresh">Refresh</string>
+
+    <!-- Settings screen -->
+    <string name="settings_preview">Settings preview</string>
+    <string name="settings_tap_to_toggle_title">Tap to toggle dictation</string>
+    <string name="settings_tap_to_toggle_body">Off means hold-to-talk. This choice is saved locally now and will control recording behavior later.</string>
+    <string name="settings_live_insertion_title">Experimental live insertion</string>
+    <string name="settings_live_insertion_body">Insert stable words or phrases while QuietType is still listening. Experimental: streaming models and chunked offline Danish models now emit stable local deltas before stop.</string>
+    <string name="settings_whisper_language_title">Preferred Whisper language</string>
+    <string name="settings_whisper_language_body">Whisper can bias recognition toward a language for short utterances. Automatic keeps multilingual detection on.</string>
+    <string name="settings_fix_model_title">Fix text model</string>
+    <string name="settings_fix_model_use_title">Use local correction model</string>
+    <string name="settings_fix_model_use_body">When enabled, Fix uses the selected local correction model when it is downloaded and available. If the model runtime fails or returns unusable output, QuietType falls back to built-in cleanup.</string>
+    <string name="settings_selected_model">Selected: %1$s</string>
+    <string name="settings_selected_fast_cleanup">Selected: Fast local cleanup</string>
+    <string name="settings_fix_model_manage_hint">Download, switch, or delete correction models from the Models screen.</string>
+    <string name="settings_history_title">Save local dictation history</string>
+    <string name="settings_history_body">Off by default. When enabled, successful final dictations are saved only in private app storage so you can copy or delete them from History.</string>
+    <string name="settings_offline_only_title">Offline dictation only</string>
+    <string name="settings_offline_only_body">Dictation stays on this device. Explicit model downloads can still use HTTPS when you tap Download on the Models screen.</string>
+    <string name="settings_overlay_color_title">Floating button color</string>
+    <string name="settings_overlay_color_body">Choose a preset color for the QuietType floating button. Listening still uses red so recording is obvious.</string>
+    <string name="settings_hidden_targets_title">Hidden fields and apps</string>
+    <string name="settings_hidden_targets_body">Use the × button on the floating control to hide QuietType for a detected app, screen, or field. Remove entries here to show it again.</string>
+    <string name="settings_hidden_targets_empty">No hidden targets yet.</string>
+    <string name="settings_hidden_target_scope">Scope: %1$s</string>
+    <string name="settings_overlay_test_title">Floating button test</string>
+    <string name="settings_open_accessibility_settings">Accessibility settings</string>
+    <string name="settings_enable_accessibility_service">Enable Accessibility service</string>
+    <string name="settings_session_metrics_title">Session metrics (debug)</string>
+    <string name="settings_session_metrics_body">Timing summaries of recent dictation sessions — durations, counts, and model names only, never transcript content. Used by the on-device benchmark procedure (docs/BENCHMARKS.md).</string>
+    <string name="settings_session_metrics_empty">No sessions recorded yet. Run a dictation, then refresh.</string>
+
+    <!-- Overlay test field -->
+    <string name="test_field_label">Floating button test field</string>
+    <string name="test_field_placeholder">Tap here to show the Accessibility floating button</string>
+    <string name="test_start">Start test</string>
+    <string name="test_stop">Stop</string>
+    <string name="mic_status_recording">Local dictation is active with a foreground microphone notification. Audio capture stays on-device.</string>
+    <string name="mic_status_permission_required">Microphone permission is required before local dictation can start.</string>
+    <string name="mic_status_not_granted">Microphone permission has not been granted yet.</string>
+    <string name="mic_status_idle">Microphone permission granted. Dictation is idle until you hold or toggle the mic button.</string>
+
+    <!-- Models screen -->
+    <string name="models_local_title">Local models</string>
+    <string name="models_local_body">Pick a speech profile, or choose Custom for the full list.</string>
+    <string name="models_language_profile_title">Language profile</string>
+    <string name="models_manual_selection">Manual selection</string>
+    <string name="models_shows_full_list">shows full list</string>
+    <string name="models_recommended_template">Recommended: %1$s</string>
+    <string name="models_chip_active">Active</string>
+    <string name="models_use">Use</string>
+    <string name="model_status_prepared">prepared for dictation</string>
+    <string name="model_status_downloaded_pending">downloaded archive · preparation pending</string>
+    <string name="model_status_reference_only">benchmark/reference only · not downloadable in app</string>
+    <string name="model_status_not_downloaded">not downloaded</string>
+    <string name="models_download_status_title">Model download status</string>
+    <string name="models_download_progress_percent">Download progress: %1$d%%</string>
+    <string name="models_download_progress_receiving">Download progress: receiving data…</string>
+    <string name="models_custom_title">Custom speech models</string>
+    <string name="models_summary_line">%1$s · %2$s · ~%3$d MB</string>
+    <string name="models_chip_selected">Selected</string>
+    <string name="models_select">Select</string>
+    <string name="models_busy">Busy</string>
+    <string name="models_download">Download</string>
+    <string name="models_unavailable">Unavailable</string>
+    <string name="models_delete_dialog_title">Delete downloaded model?</string>
+    <string name="models_delete_dialog_body">This removes %1$s from private app storage. You can download it again later.</string>
+    <string name="models_correction_title">Correction models</string>
+    <string name="models_correction_body">Selecting a correction model saves it immediately and downloads it if needed. When correction is enabled, Fix tries the selected local model first and falls back to built-in cleanup if the runtime fails.</string>
+    <string name="models_correction_summary_line">%1$s · ~%2$d MB</string>
+    <string name="models_correction_built_in">built in</string>
+    <string name="models_correction_downloaded">downloaded</string>
+    <string name="models_correction_not_downloaded">not downloaded</string>
+    <string name="models_correction_not_available">not available</string>
+    <string name="models_correction_use">Use</string>
+    <string name="models_correction_use_download">Use + download</string>
+
+    <!-- History screen -->
+    <string name="history_title">Dictation history</string>
+    <string name="history_privacy_title">Privacy-first history</string>
+    <string name="history_privacy_on">History is on. QuietType saves successful final dictations locally on this device only. Raw audio is never stored.</string>
+    <string name="history_privacy_off">History is off by default. Enable it only if you want local copies of successful final dictations for copying later.</string>
+    <string name="history_enable">Enable local history</string>
+    <string name="history_empty_title">No saved dictations</string>
+    <string name="history_empty_on">New successful final dictations will appear here.</string>
+    <string name="history_empty_off">Turn on local history to save future dictations.</string>
+    <string name="history_clear_all">Clear all</string>
+
+    <!-- About screen -->
+    <string name="about_what_title">🎙️ What QuietType does</string>
+    <string name="about_what_body">QuietType is a privacy-first Android dictation app by Kim Schulz. It stays out of the way until an editable field is focused, then offers a compact floating microphone control for on-device dictation.</string>
+    <string name="about_bullet_show">Shows only when an editable field can receive text.</string>
+    <string name="about_bullet_local_asr">Uses local ASR models for dictation instead of cloud transcription.</string>
+    <string name="about_bullet_downloads">Keeps model downloads explicit and user-started.</string>
+    <string name="about_privacy_title">🛡️ Privacy posture</string>
+    <string name="about_privacy_bullet_telemetry">No telemetry or analytics are built into this app.</string>
+    <string name="about_privacy_bullet_foreground">Audio capture runs through Android foreground recording controls.</string>
+    <string name="about_privacy_bullet_storage">Downloaded models live in private app storage and can be deleted from Models.</string>
+    <string name="about_resources_title">📚 Project resources</string>
+    <string name="about_link_source">Project source</string>
+    <string name="about_link_privacy">Privacy policy</string>
+    <string name="about_link_license">License</string>
+    <string name="about_link_notices">Third-party notices</string>
+    <string name="about_version_title">ℹ️ Version</string>
+    <string name="about_version_focus">Current focus: reliable local ASR, clear onboarding, transparent model downloads, and a minimal keyboard-adjacent workflow.</string>
 </resources>
