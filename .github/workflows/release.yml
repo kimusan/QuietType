@@ -52,6 +52,8 @@ jobs:
             --prerelease \
             --notes "Pre-release debug build for device validation (docs/PLAN.md section 8).
 
-          Sideload: allow your browser or file manager to install unknown apps, then open the APK (arm64-only).
+          Install: allow your browser or file manager to install unknown apps, then open the APK (arm64-only).
+
+          Android 13+ blocks accessibility for sideloaded apps: to enable the QuietType service, go to Settings > Apps > QuietType > three-dot menu > 'Allow restricted settings', then Settings > Accessibility > QuietType. The on-screen warning about personal/financial data is the standard consent text Android shows for every accessibility service.
 
           Debug builds include the Settings card 'Session metrics' used for the benchmark checklist; no transcript or audio content is ever logged or leaves the device."
