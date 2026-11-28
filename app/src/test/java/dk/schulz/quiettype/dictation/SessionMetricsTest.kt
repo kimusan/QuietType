@@ -30,6 +30,16 @@ class SessionMetricsTest {
         assertTrue(summary.contains("liveRtf=0.15"))
         assertTrue(summary.contains("finalRtf=0.10"))
         assertTrue(summary.contains("dropped=150ms"))
+        assertTrue(summary.contains("pss=n/a"))
+    }
+
+    @Test
+    fun summaryReportsSampledProcessPss() {
+        val metrics = DictationSessionMetrics(sessionId = 3).apply {
+            pssMb = 512.0
+        }
+
+        assertTrue(metrics.summary().contains("pss=512MB"))
     }
 
     @Test

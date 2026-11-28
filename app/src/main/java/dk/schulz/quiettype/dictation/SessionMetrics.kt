@@ -42,6 +42,13 @@ class DictationSessionMetrics(
     var finalDecodeMs: Double = 0.0
     var droppedAudioMs: Double = 0.0
 
+    /**
+     * Process PSS in MB sampled at session end (debug builds only, set by the
+     * recording service). Carries the resident-recognizer RAM cost per model;
+     * stays 0.0 (printed as n/a) when not sampled.
+     */
+    var pssMb: Double = 0.0
+
     private val sessionStartMs = nowMs()
 
     fun nowMs(): Double = System.nanoTime() / 1_000_000.0
@@ -85,6 +92,7 @@ class DictationSessionMetrics(
             append(" final=").append(format(finalDecodeMs))
             append(" finalRtf=").append(String.format(Locale.ROOT, "%.2f", finalRtf))
             append(" dropped=").append(format(droppedAudioMs))
+            append(" pss=").append(if (pssMb > 0.0) String.format(Locale.ROOT, "%.0fMB", pssMb) else "n/a")
             append(" total=").append(format(sessionMs))
         }
     }

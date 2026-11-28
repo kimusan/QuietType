@@ -13,6 +13,7 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.media.AudioRecord
 import android.os.Build
+import android.os.Debug
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -47,7 +48,10 @@ class QuietTypeRecordingService : Service() {
         super.onCreate()
         settingsStore = AppSettingsStore(this)
         if (BuildConfig.DEBUG) {
-            SessionMetrics.sink = { line -> Log.d("QuietTypeMetrics", line) }
+            SessionMetrics.sink = { line ->
+                Log.d("QuietTypeMetrics", line)
+                SessionMetricsHistory.add(line)
+            }
         }
         registerMemoryPressureEviction()
     }
@@ -257,6 +261,7 @@ class QuietTypeRecordingService : Service() {
             }
             earlyCapture.release()
             recorder = null
+            samplePss(metrics)
             metrics.flush()
             broadcastProcessingState(false)
             keepRecording.set(false)
@@ -349,11 +354,24 @@ class QuietTypeRecordingService : Service() {
             earlyCapture.release()
             recorder = null
             stream?.release()
+            samplePss(metrics)
             metrics.flush()
             broadcastProcessingState(false)
             keepRecording.set(false)
             stopSelf()
         }
+    }
+
+    /**
+     * Samples process PSS into the session summary in debug builds only, so
+     * the on-device benchmark procedure gets a per-model RAM number without
+     * adb. Release builds pay nothing and print pss=n/a.
+     */
+    private fun samplePss(metrics: DictationSessionMetrics) {
+        if (!BuildConfig.DEBUG) return
+        val info = Debug.MemoryInfo()
+        Debug.getMemoryInfo(info)
+        metrics.pssMb = info.totalPss / 1024.0
     }
 
     private fun recordHeldAudio(

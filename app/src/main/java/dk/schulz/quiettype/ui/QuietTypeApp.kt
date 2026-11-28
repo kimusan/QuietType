@@ -39,18 +39,24 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import android.content.ClipData
+import android.content.ClipboardManager
+import dk.schulz.quiettype.BuildConfig
 import dk.schulz.quiettype.R
 import dk.schulz.quiettype.accessibility.QuietTypeAccessibilityPresentation
 import dk.schulz.quiettype.correction.CorrectionModelCatalog
 import dk.schulz.quiettype.dictation.DictationBlockReason
 import dk.schulz.quiettype.dictation.DictationSessionState
+import dk.schulz.quiettype.dictation.SessionMetricsHistory
 import dk.schulz.quiettype.history.DictationHistoryEntry
 import dk.schulz.quiettype.models.LanguageProfile
 import dk.schulz.quiettype.models.ModelCatalogState
@@ -696,6 +702,65 @@ private fun QuietTypeSettingsPreview(
             )
         }
 
+        if (BuildConfig.DEBUG) {
+            DebugSessionMetricsCard()
+        }
+
+    }
+}
+
+@Composable
+private fun DebugSessionMetricsCard() {
+    var lines by remember { mutableStateOf(SessionMetricsHistory.snapshot()) }
+    var copied by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    SettingsSectionCard(title = "Session metrics (debug)") {
+        Text(
+            text = "Timing summaries of recent dictation sessions — durations, counts, and model names only, never transcript content. Used by the on-device benchmark procedure (docs/BENCHMARKS.md).",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (lines.isEmpty()) {
+            Text(
+                text = "No sessions recorded yet. Run a dictation, then refresh.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            lines.forEach { line ->
+                Text(
+                    text = line,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace,
+                )
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = {
+                lines = SessionMetricsHistory.snapshot()
+                copied = false
+            }) {
+                Text("Refresh")
+            }
+            OutlinedButton(
+                onClick = {
+                    context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(
+                        ClipData.newPlainText("QuietType session metrics", lines.joinToString("\n")),
+                    )
+                    copied = true
+                },
+                enabled = lines.isNotEmpty(),
+            ) {
+                Text(if (copied) "Copied" else "Copy")
+            }
+            OutlinedButton(onClick = {
+                SessionMetricsHistory.clear()
+                lines = emptyList()
+                copied = false
+            }) {
+                Text("Clear")
+            }
+        }
     }
 }
 
