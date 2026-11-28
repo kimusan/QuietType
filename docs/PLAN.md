@@ -8,7 +8,7 @@
 > that a fresh AI (or human) can take over with zero context.
 
 **Created:** 2026-11-27
-**Last updated:** 2026-11-28 (Phase 0 complete: `3bbd864`…`ed07030`; P1.1 `8c2e221`, P1.2 `00f48ef`, P1.3 `57183b9`, P1.4 `0011a25`+`30ff321`, P1.5 `a0deef2`; P2.0 `3eb0f5c`, P4.1 `dce37ea`, P4.4 `a5444a1`; P1.6 remains blocked — no device on this host)
+**Last updated:** 2026-11-28 (Phase 0 complete: `3bbd864`…`ed07030`; P1.1 `8c2e221`, P1.2 `00f48ef`, P1.3 `57183b9`, P1.4 `0011a25`+`30ff321`, P1.5 `a0deef2`; P2.0 `3eb0f5c`, P4.1 `dce37ea`, P4.4 `a5444a1`, P4.5 `8367934`; P1.6 remains blocked — no device on this host)
 **Review report feeding this plan:** `docs/REVIEW-2026-11-27.md` (five-track audit: architecture, performance, UX, models, privacy/security)
 **Baseline commit:** `ee8a09e` — the original audit's file:line references were verified against this commit.
 
@@ -226,8 +226,9 @@ Phases are ordered by priority; within a phase, items are ordered by dependency/
 - Add `abiFilters arm64-v8a` (or splits) to the app module; populate `proguard-rules.pro` (verify JNI names survive R8); add lint config (ktlint/detekt optional).
 - **Implementation notes:** `abiFilters arm64-v8a` in the app module's `defaultConfig.ndk` — both APKs now package only arm64 (the AAR's armeabi-v7a/x86/x86_64 libs can never load alongside the arm64-only llama module). `proguard-rules.pro` keeps `com.k2fsa.sherpa.onnx.**` and `dk.schulz.quiettype.llama.**` for their JNI runtimes; **verified in the release `mapping.txt`**: all 123 sherpa classes and the bridge map to themselves. `assembleRelease` (unsigned, minified) now succeeds — debug 54 MB / release 42 MB. ktlint/detekt deliberately skipped (optional per item; `lintDebug` already gates). **Still to verify on device:** the *release* build actually completes a dictation (R8 mapping proves names survive, not that runtime lookups succeed) — added to §8.
 
-**P4.5 — CI** — `todo`
+**P4.5 — CI** — `done` (`8367934`, 2026-11-28 — workflow committed; **first run pending: 26 commits sit unpushed**, see notes)
 - GitHub Actions: `./gradlew testDebugUnitTest lintDebug assembleDebug` + the AAR checksum check from P4.1. Keep it dependency-light (SDK setup is the only hassle).
+- **Implementation notes:** `.github/workflows/ci.yml`: push (main) + PR triggers, `ubuntu-latest`, JDK 17 (temurin), `android-actions/setup-android@v4` + `yes | sdkmanager --licenses` (AGP auto-installs the pinned platform/build-tools/NDK 28.2.13676358 for the llama native build), `gradle/actions/setup-gradle@v6` caching, then the full gate with `--stacktrace`. The P4.1 checksum check needs no separate step — `downloadSherpaAar` runs inside the build and fails the job on mismatch. Debug APK uploaded as a 14-day artifact (sideload-ready for the §8 device checklist). Local pre-flight verified: project configures/builds with SDK via `ANDROID_HOME` only (no `local.properties`, as on a fresh runner), and `sdkmanager --licenses` exits 0 on v12. **To validate end-to-end the 26 unpushed commits must be pushed** — owner call, since `origin` is the public repo (also publishes the §5 Q2 history question: pushing keeps the 57 MB in the pushed history).
 
 **P4.6 — Delete dead code; add missing tests** — `todo`
 - Delete: `QuietTypeStatusScreen`/`OverlayPreviewCard` (`QuietTypeApp.kt:383-508`), `AppConfig.kt`, `ModelDownloadPlan`/`ModelArtifactVerifier` (`ModelDownload.kt:14-33`), `shouldStartOnPermissionGrant()`, `RecordingSessionLifecycle.shouldBroadcastProcessingFalseOnTerminalState`. ~~`DictationTranscriptContract` duplicate `clean*` functions~~ (no longer duplicates — `cleanLiveTranscript` deliberately preserves trailing newlines since `30ff321`) and ~~`OfflineLiveTranscriptCoordinator` wrapper~~ (already deleted in `0011a25`).
@@ -275,6 +276,8 @@ Phases are ordered by priority; within a phase, items are ordered by dependency/
 - Gradle/AGP will fail with "No space left on device" when the WSL disk fills; the host has chronic disk pressure (see Environment notes).
 
 ## 7. Plan changelog
+
+- **2026-11-28 (evening, cont. 7)** — P4.5 done (`8367934`): CI workflow (push/PR → full gate on ubuntu-latest, JDK 17 + setup-android + license acceptance + Gradle caching, debug APK artifact). AAR checksum enforced inside the build via `downloadSherpaAar` — no separate step. Local pre-flight green (ANDROID_HOME-only SDK resolution, `sdkmanager --licenses`). First CI run pending: 26 commits unpushed; pushing is an owner decision (public repo, history-rewrite question §5 Q2).
 
 - **2026-11-28 (evening, cont. 6)** — P4.1 done (`dce37ea`): 57 MB sherpa AAR untracked, replaced by the SHA-256-verifying `downloadSherpaAar` Gradle task (checksum matches upstream release digest; end-to-end download tested on this host; checksum recorded in THIRD_PARTY_NOTICES.md). P4.4 done (`a5444a1`): `abiFilters arm64-v8a` (APKs now arm64-only), proguard keep rules for both JNI surfaces, release build verified green with all classes mapping to themselves. History rewrite remains owner decision (§5 Q2); fresh clones now need GitHub access on first build. Full gate + assembleRelease green.
 - **2026-11-28 (evening, cont. 5)** — P2.0 done (`3eb0f5c`): benchmark harness for the owner device session — `docs/BENCHMARKS.md` procedure + results template, `SessionMetricsHistory` debug ring (4 tests) with a debug Settings card (Refresh/Copy/Clear, no adb needed), and `pss=` RAM sampling in session summaries (debug builds only). Measurements themselves remain owner-executed (§8 item 6). Full gate green.
