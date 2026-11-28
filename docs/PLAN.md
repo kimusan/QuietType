@@ -8,9 +8,9 @@
 > that a fresh AI (or human) can take over with zero context.
 
 **Created:** 2026-11-27
-**Last updated:** 2026-11-27 (initial version — nothing implemented yet)
+**Last updated:** 2026-11-28 (Phase 0 complete: P0.1–P0.5 done, commits `3bbd864`…`ed07030`)
 **Review report feeding this plan:** `docs/REVIEW-2026-11-27.md` (five-track audit: architecture, performance, UX, models, privacy/security)
-**Baseline commit:** `ee8a09e` — all file:line references below were verified against this commit.
+**Baseline commit:** `ee8a09e` — the original audit's file:line references were verified against this commit.
 
 ---
 
@@ -22,9 +22,12 @@
 4. Pick the first non-`done` item in the highest-priority phase that is not blocked (see §3 order and each item's *Depends on*).
 5. **After every work session, update this file** (statuses, findings, new gotchas, Decision Log) and commit it together with the code change — a plan that lags the code is worse than no plan.
 
-### Environment notes (verified 2026-11-27)
-- Linux host, project at `/home/kschulz/repo/github/QuietType`. JDK 17+, Android SDK platform 37.
-- Web research quirks on this host: `webfetch` tool works for huggingface.co; direct `curl` to github.com is blocked by the Zscaler proxy, but the GitHub REST API (`api.github.com`) works via `curl`.
+### Environment notes (verified 2026-11-28)
+- Linux (WSL) host, project at `/home/kschulz/repo/github/QuietType`. JDK 17+, Android SDK at `/home/kschulz/android-sdk` (wired via git-ignored `local.properties`).
+- **Disk pressure**: the root filesystem filled up completely on 2026-11-28 (Gradle dist failed to unzip). Freed ~13 GB by deleting regenerable caches only (`~/.cache/pip`, `~/.cache/uv`, `~/.npm/_cacache`). If "No space left on device" recurs, check `du -sh /home/kschulz/.local/share/*` (nvim/fonts backups are large but are user data — do not delete without asking).
+- **SDK component naming**: this sdkmanager (v12) lists platforms as `platforms;android-37.0` etc. — plain `platforms;android-37` does not exist. Installed: platform 37.0, build-tools 36.0.0, NDK 28.2.13676358 (pinned by `llama-android/build.gradle.kts`).
+- The first full build takes ~4 minutes (native llama.cpp compile via CMake). Subsequent Kotlin-only builds are seconds.
+- Web research quirks on this host: `webfetch` works for huggingface.co; direct `curl` to github.com is blocked by the Zscaler proxy, but `api.github.com` works via `curl`.
 - Build stack is current as of Nov 2026: AGP 9.2.1, Kotlin 2.4.0, Compose BOM 2026.06.00, minSdk 26, targetSdk 37, arm64 via llama module only (app module has **no** abiFilters yet — see item P4.4).
 - No CI exists yet (item P4.5).
 
@@ -53,33 +56,33 @@
 
 Phases are ordered by priority; within a phase, items are ordered by dependency/impact. Phase 4 items may be interleaved with any other work.
 
-### Phase 0 — Correctness, security & measurement (do first; days of work)
+### Phase 0 — Correctness, security & measurement (do first; days of work) — **COMPLETE 2026-11-28**
 
-**P0.1 — Fix the stop path** — `todo`
+**P0.1 — Fix the stop path** — `done` (`3bbd864`, 2026-11-28)
 - **Problem:** Both callers stop the recording service with `stopService(intent)` (`QuietTypeAccessibilityService.kt:510`, `MainActivity.kt:209`), which never delivers the `ActionStop` intent to `onStartCommand`. The entire graceful-stop machinery (`QuietTypeRecordingService.kt:42-49`, `RecordingSessionLifecycle.kt`) is dead code in production. Every stop is a hard `onDestroy` with `recordingThread.join(3_000)` (`QuietTypeRecordingService.kt:293`) — a final decode longer than 3 s either gets killed or the thread outlives the service and broadcasts into a destroyed context.
 - **Change:** Use `startService(...)`/`ContextCompat.startForegroundService(...)` with `QuietTypeRecordingService.stopIntent(this)` from both callers so `ActionStop` is delivered; the worker then calls `stopSelf()` after broadcasting the final transcript. Remove or repurpose the join-teardown.
 - **Acceptance:** Stopping a long dictation still produces the final transcript broadcast; `RecordingSessionLifecycle` logic actually executes; unit test covering stop-intent handling exists (may require extracting the decision logic).
 - **Depends on:** none. **Risk:** low.
 
-**P0.2 — Replace transcript broadcasts with in-process events** — `todo`
+**P0.2 — Replace transcript broadcasts with in-process events** — `done` (`890086b`, 2026-11-28)
 - **Problem:** Transcripts travel via implicit action + `setPackage()` broadcast (`QuietTypeRecordingService.kt:323-330`) to a receiver registered with `ContextCompat.RECEIVER_NOT_EXPORTED` (`QuietTypeAccessibilityService.kt:92-101`). On Android 8–12 (minSdk is 26) the platform ignores the NOT_EXPORTED flag, so any installed app can spoof a transcript broadcast and get arbitrary text inserted into the victim's focused field. Also: broadcasts are the "stringly-typed" seam behind the three-sources-of-truth state problem.
 - **Change:** Replace with an explicit in-process listener (e.g., a process-scoped `DictationSessionBus` singleton holding a `StateFlow`/listener list that the recording service publishes to and the accessibility service + UI subscribe to). Interim hardening if the full refactor is deferred: explicit `Intent.setClass(...)` + a signature permission on the receiver.
 - **Acceptance:** No implicit broadcast carries transcripts; spoofing from another app is impossible on API 26+; `DictationTranscriptContract` actions are gone or explicitly-delivered only.
 - **Depends on:** none (but design the event types together with P0.3). **Risk:** low-medium (touches both services).
 
-**P0.3 — Single session-state owner** — `todo`
+**P0.3 — Single session-state owner** — `done` (`4b24ff1`, 2026-11-28)
 - **Problem:** Three unsynchronized "is recording" truths: `MainActivity.dictationState.isRecording` (local-only, fed by a **fake stub transcript** `"QuietType dictation test"` from `DictationSessionReducer`, `DictationSession.kt:27-49`), `QuietTypeAccessibilityService.isDictationRecording` (optimistically `true` at `startDictationRecording`, `:486-506` — stays `true` forever if the service instantly `stopSelf()`s due to missing model), `QuietTypeRecordingService.keepRecording` (atomic).
 - **Change:** Recording service becomes the single owner; it emits lifecycle events `STARTED / FAILED(reason) / PROCESSING / FINISHED(transcript)` over the bus from P0.2. Accessibility service and MainActivity observe. Overlay shows a real error state (not stuck "● Listening") on `FAILED`. Delete the `DictationSessionReducer` stub and wire the in-app test field to real events.
 - **Acceptance:** With no prepared model, tapping the mic shows an error and returns the overlay to idle; the in-app "latest dictation output" shows real transcripts; only the recording service decides state.
 - **Depends on:** P0.2. **Risk:** medium (UI rewiring).
 
-**P0.4 — Latency instrumentation** — `todo`
+**P0.4 — Latency instrumentation** — `done` (`ed07030`, 2026-11-28)
 - **Problem:** Zero measurement exists. Every perf constant (2 s decode cadence `QuietTypeRecordingService.kt:120-121`, 60 s cap `RecordingBufferPolicy.kt:4`, 2-thread cap `SherpaRuntimeConfig.kt:38`) is an unmeasured guess. No `Trace` tags, no timing logs.
 - **Change:** Add a tiny `SessionMetrics` helper (debug-build-only logging; **never log transcript content**, only timings/counts): model-load ms, mic-open ms, first-decode-first-token ms, decode-duration vs audio-duration (RTF) per decode, insert ms, per session. Optionally `Trace.beginSection` around the hot stages.
 - **Acceptance:** A debug build dictation prints one structured timing line per session; timings survive into a benchmark notes file (see P2.0).
 - **Depends on:** none. **Risk:** trivial.
 
-**P0.5 — Fix worker-thread `!!` NPE** — `todo`
+**P0.5 — Fix worker-thread `!!` NPE** — `done` (`3f226ac`, 2026-11-28) — implemented together with the broader "resolve model/settings once per session" refactor; both loops now receive the model and settings as parameters.
 - **Problem:** `QuietTypeRecordingService.kt:158` does `modelById(settingsStore.load().selectedModelId)!!` on the worker thread; if the selected model changed between the precheck (`:73`) and here, it throws NPE with a cryptic error instead of the graceful path used at `:108`.
 - **Change:** Load settings/model once in `startRecognitionSession` and pass them into the loop functions.
 - **Acceptance:** Changing the selected model mid-start never crashes; graceful error instead.
@@ -230,6 +233,9 @@ Phases are ordered by priority; within a phase, items are ordered by dependency/
 
 | Date | Decision | Rationale |
 |---|---|---|
+| 2026-11-28 | Instrumentation emits only durations/counts/model names, sink installed in `onCreate` when `BuildConfig.DEBUG` only. | Project has zero-logging privacy posture; metrics must never carry transcript/audio content, and release builds must stay silent. |
+| 2026-11-28 | Blank final transcripts publish `SessionFailed("no speech")` instead of being dropped silently. | Found while wiring P0.3: `cleanFinalTranscript` returning null meant no terminal event was ever sent, leaving the overlay stuck in "⏳ Thinking" — the same stuck-state class P0.3 was meant to kill. |
+| 2026-11-28 | Commit split technique when two plan steps touch the same file: snapshot combined state to /tmp, `git checkout --` the file, apply the smaller step alone, build, commit, restore snapshot, build, commit. | User requires one conventional commit per plan step; interleaved edits in one file otherwise force squashing steps. |
 | 2026-11-27 | Plan created from the five-track review (`docs/REVIEW-2026-11-27.md`). No code changes yet. | Owner asked for a detailed, continuously-maintained plan so any AI can take over at any time. |
 | 2026-11-27 | Transcript transport: in-process event bus, not broadcasts (P0.2). | Fixes Android 8–12 spoofing (verified: `RECEIVER_NOT_EXPORTED` ignored below API 33; sender is implicit+setPackage, `minSdk 26`) *and* the three-sources-of-truth state problem with one change. |
 | 2026-11-27 | Default ASR target: Parakeet Ultra int8 (not edda-v0.2) for the multilingual profile; ekko-v1-tiny for compact; Whisper tiny/base demoted. | Parakeet Ultra is a drop-in (no new runtime), keeps 25-language coverage incl. Danish, native punctuation. edda-v0.2 (8.58 WER) is the Danish-first bet but needs whisper.cpp — evaluate in P2.3 before committing. Whisper tiny/base = 96–133 WER on Danish, unusable. |
@@ -245,15 +251,18 @@ Phases are ordered by priority; within a phase, items are ordered by dependency/
 
 ## 6. Gotchas (verified — do not rediscover these)
 
-- `stopService()` **never** delivers `onStartCommand` intents — the whole `ActionStop` path is dead in production today.
-- `ContextCompat.RECEIVER_NOT_EXPORTED` is **ignored by the platform below API 33**; `setPackage()` on the sender does not stop spoofed implicit broadcasts from other apps.
+- ~~`stopService()` **never** delivers `onStartCommand` intents~~ — **fixed in `3bbd864`** (stop path now uses `startService(ActionStop)`). Background: never "stop" a service-with-worker via `stopService()` if the worker must finish work first.
+- ~~`ContextCompat.RECEIVER_NOT_EXPORTED` is ignored below API 33~~ — **fixed in `890086b`** (transcripts now travel over the in-process `DictationSessionBus`; no broadcasts remain). Background: never reintroduce implicit broadcasts for transcripts without a signature permission.
 - `LlamaAndroidBridge` loads its native lib in `init` (`System.loadLibrary`) — constructing it crashes hard on devices/emulators without the arm64 lib; the `correctionPipeline` is `lazy` so this surfaces on first Fix press and takes down the a11y service process. Wrap with `runCatching` + graceful "correction unavailable" fallback when touching this area.
-- The streaming final decode is deliberately skipped (`QuietTypeRecordingService.kt:198-204`) due to a native abort during teardown — do not "just re-enable" it; root-cause first (P1.6).
+- The streaming final decode is deliberately skipped (see the comment at the end of the streaming loop in `QuietTypeRecordingService.kt`) due to a native abort during teardown — do not "just re-enable" it; root-cause first (P1.6).
 - `minBufferSize` is coerced to ≥ `SampleRateHz/5` (3200 bytes ≈ 100–200 ms) — any blocking work on the read thread drops audio silently.
 - Whole-field `ACTION_SET_TEXT` triggers `TYPE_VIEW_CONTENT_CHANGED` back into `onAccessibilityEvent`, which currently does a full SharedPreferences load per event — measure after P1.5 to confirm the loop is gone.
-- No build-time measurement exists anywhere; treat all existing perf constants as guesses.
+- No build-time measurement exists anywhere; treat all existing perf constants as guesses. (Debug-build session metrics exist as of `ed07030`, but no on-device numbers have been recorded yet — `docs/BENCHMARKS.md` does not exist.)
 - `keystore.properties` / keystores are correctly git-ignored; signing is optional for `assembleRelease` (builds unsigned).
+- `sdkmanager` v12 uses minor-version platform names (`platforms;android-37.0`, not `platforms;android-37`) — the project's `compileSdk = 37` maps to `platforms;android-37.0`.
+- Gradle/AGP will fail with "No space left on device" when the WSL disk fills; the host has chronic disk pressure (see Environment notes).
 
 ## 7. Plan changelog
 
+- **2026-11-28** — Phase 0 complete. P0.1 `3bbd864`, P0.2 `890086b`, P0.3 `4b24ff1`, P0.5 `3f226ac`, P0.4 `ed07030`. Verified by `./gradlew testDebugUnitTest assembleDebug` (green, incl. native llama build). New gotchas recorded: sdkmanager platform naming, chronic host disk pressure. Found+fixed during P0.3: blank-final-transcript stuck-Processing state. Environment: local.properties created, SDK platform 37.0 + build-tools 36.0.0 + NDK 28.2.13676358 installed.
 - **2026-11-27** — Initial plan created from `docs/REVIEW-2026-11-27.md`. All items `todo`; baseline `ee8a09e`.
