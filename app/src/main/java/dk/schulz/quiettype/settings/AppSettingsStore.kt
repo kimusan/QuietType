@@ -11,7 +11,7 @@ class AppSettingsStore(
         Context.MODE_PRIVATE,
     )
 
-    fun load(): AppSettings = AppSettingsCodec.decode(
+    fun load(): AppSettings = cachedSettings ?: AppSettingsCodec.decode(
         mapOf(
             OnboardingComplete to preferences.getString(OnboardingComplete, null).orEmpty(),
             DictationInteractionKey to preferences.getString(DictationInteractionKey, null).orEmpty(),
@@ -32,7 +32,7 @@ class AppSettingsStore(
             OverlayColorPresetKey to preferences.getString(OverlayColorPresetKey, null).orEmpty(),
             HiddenTargets to preferences.getString(HiddenTargets, null).orEmpty(),
         ).filterValues { it.isNotEmpty() },
-    )
+    ).also { cachedSettings = it }
 
     fun save(settings: AppSettings) {
         preferences.edit().apply {
@@ -40,9 +40,22 @@ class AppSettingsStore(
                 putString(key, value)
             }
         }.apply()
+        cachedSettings = settings
     }
 
     companion object {
+        // All AppSettingsStore instances share the same preferences file, so
+        // the decoded-settings cache is process-wide: decode happens once and
+        // save() refreshes it, instead of a 19-key decode on every
+        // accessibility event or dictation start.
+        @Volatile
+        private var cachedSettings: AppSettings? = null
+
+        /** Drops the cached settings (e.g., for tests or after external edits). */
+        fun invalidateCache() {
+            cachedSettings = null
+        }
+
         private const val PreferencesName = "quiettype_settings"
         private const val OnboardingComplete = "onboardingComplete"
         private const val DictationInteractionKey = "dictationInteraction"

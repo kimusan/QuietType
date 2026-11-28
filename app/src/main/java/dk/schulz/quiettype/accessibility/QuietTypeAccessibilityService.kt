@@ -33,6 +33,7 @@ import dk.schulz.quiettype.dictation.DictationCommand
 import dk.schulz.quiettype.dictation.DictationInteractionController
 import dk.schulz.quiettype.dictation.DictationSessionBus
 import dk.schulz.quiettype.dictation.DictationSessionEvent
+import dk.schulz.quiettype.dictation.LiveInsertCoalescer
 import dk.schulz.quiettype.dictation.QuietTypeRecordingService
 import dk.schulz.quiettype.history.DictationHistoryStore
 import dk.schulz.quiettype.settings.AppSettingsStore
@@ -56,6 +57,14 @@ class QuietTypeAccessibilityService : AccessibilityService() {
     private var isCorrectionRunning = false
     private var lastDetection: FocusedFieldDetection? = null
     private var lastFocusedSnapshot: FocusedFieldSnapshot? = null
+    private val liveInsertCoalescer by lazy {
+        LiveInsertCoalescer(
+            coalesceMs = LiveInsertCoalescer.DefaultCoalesceMs,
+            post = { runnable, delayMs -> mainHandler.postDelayed(runnable, delayMs) },
+            cancel = { runnable -> mainHandler.removeCallbacks(runnable) },
+            insert = { text -> insertTranscriptIntoFocusedField(text, recordHistory = false) },
+        )
+    }
     private val sessionEventListener: (DictationSessionEvent) -> Unit = { event ->
         when (event) {
             is DictationSessionEvent.SessionStarted -> {
@@ -64,6 +73,9 @@ class QuietTypeAccessibilityService : AccessibilityService() {
                 keepActiveOverlayVisible()
             }
             is DictationSessionEvent.SessionFailed -> {
+                // Insert any coalesced live text before reporting the failure
+                // so already-recognized words are not lost.
+                liveInsertCoalescer.flushNow()
                 isDictationRecording = false
                 isDictationProcessing = false
                 keepActiveOverlayVisible()
@@ -76,12 +88,17 @@ class QuietTypeAccessibilityService : AccessibilityService() {
             is DictationSessionEvent.FinalTranscript -> {
                 isDictationProcessing = false
                 keepActiveOverlayVisible()
+                // Order matters: coalesced live text precedes the final delta.
+                liveInsertCoalescer.flushNow()
                 insertTranscriptIntoFocusedField(event.transcript, recordHistory = true)
             }
             is DictationSessionEvent.LiveTranscript ->
-                insertTranscriptIntoFocusedField(event.transcript, recordHistory = false)
+                liveInsertCoalescer.onLiveSegment(event.transcript)
 
             is DictationSessionEvent.SessionEnded -> {
+                // Everything was committed live; insert whatever is still
+                // coalesced before clearing the recording state.
+                liveInsertCoalescer.flushNow()
                 isDictationRecording = false
                 isDictationProcessing = false
                 keepActiveOverlayVisible()
@@ -150,6 +167,7 @@ class QuietTypeAccessibilityService : AccessibilityService() {
     override fun onDestroy() {
         hideOverlay()
         stopDictationRecording()
+        liveInsertCoalescer.discard()
         runCatching { correctionPipeline.close() }
         DictationSessionBus.removeListener(sessionEventListener)
         cancelServiceReadyNotification()
@@ -442,8 +460,10 @@ class QuietTypeAccessibilityService : AccessibilityService() {
                         transcript = transcript,
                         historyEnabled = settingsStore.load().transcriptHistoryEnabled,
                     )
+                    // Live segments insert silently; only the final insert gets
+                    // a confirmation so live dictation does not spam toasts.
+                    showToast("Inserted QuietType dictation.")
                 }
-                showToast("Inserted QuietType dictation.")
             } else {
                 showToast("This field does not accept accessibility text insertion.")
             }
