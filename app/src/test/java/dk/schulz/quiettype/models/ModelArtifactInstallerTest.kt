@@ -31,7 +31,7 @@ class ModelArtifactInstallerTest {
             modelRootDirectory = temporaryFolder.root,
         )
 
-        val result = installer.install(model)
+        val result = installer.install(model.toArtifactDescriptor())
 
         assertTrue(result is ModelArtifactInstallResult.Installed)
         result as ModelArtifactInstallResult.Installed
@@ -53,7 +53,7 @@ class ModelArtifactInstallerTest {
             modelRootDirectory = temporaryFolder.root,
         )
 
-        val result = installer.install(model)
+        val result = installer.install(model.toArtifactDescriptor())
 
         assertTrue(result is ModelArtifactInstallResult.ChecksumMismatch)
         assertFalse(temporaryFolder.root.walkTopDown().any { it.isFile })
@@ -76,7 +76,7 @@ class ModelArtifactInstallerTest {
             modelRootDirectory = temporaryFolder.root,
         )
 
-        val result = installer.install(model)
+        val result = installer.install(model.toArtifactDescriptor())
 
         assertTrue(result is ModelArtifactInstallResult.Installed)
         result as ModelArtifactInstallResult.Installed
@@ -99,7 +99,7 @@ class ModelArtifactInstallerTest {
             modelRootDirectory = temporaryFolder.root,
         )
 
-        val result = installer.install(model)
+        val result = installer.install(model.toArtifactDescriptor())
 
         assertTrue(result is ModelArtifactInstallResult.Installed)
         result as ModelArtifactInstallResult.Installed
@@ -124,7 +124,7 @@ class ModelArtifactInstallerTest {
             modelRootDirectory = temporaryFolder.root,
         )
 
-        val result = installer.install(model)
+        val result = installer.install(model.toArtifactDescriptor())
 
         assertTrue(result is ModelArtifactInstallResult.Installed)
         result as ModelArtifactInstallResult.Installed
@@ -151,7 +151,7 @@ class ModelArtifactInstallerTest {
             modelRootDirectory = temporaryFolder.root,
         )
 
-        val result = installer.install(model)
+        val result = installer.install(model.toArtifactDescriptor())
 
         assertTrue(result is ModelArtifactInstallResult.InstallFailed)
         assertFalse(temporaryFolder.root.resolve("escape.txt").exists())
@@ -176,7 +176,7 @@ class ModelArtifactInstallerTest {
             extractionLimits = ModelArchiveExtractionLimits(maxEntries = 10, maxExtractedBytes = 16),
         )
 
-        val result = installer.install(model)
+        val result = installer.install(model.toArtifactDescriptor())
 
         assertTrue(result is ModelArtifactInstallResult.InstallFailed)
         result as ModelArtifactInstallResult.InstallFailed
@@ -202,7 +202,7 @@ class ModelArtifactInstallerTest {
             extractionLimits = ModelArchiveExtractionLimits(maxEntries = 2, maxExtractedBytes = 1024),
         )
 
-        val result = installer.install(model)
+        val result = installer.install(model.toArtifactDescriptor())
 
         assertTrue(result is ModelArtifactInstallResult.InstallFailed)
         result as ModelArtifactInstallResult.InstallFailed
@@ -224,7 +224,7 @@ class ModelArtifactInstallerTest {
         )
         val progressEvents = mutableListOf<ModelDownloadProgress>()
 
-        val result = installer.install(model, onProgress = progressEvents::add)
+        val result = installer.install(model.toArtifactDescriptor(), onProgress = progressEvents::add)
 
         assertTrue(result is ModelArtifactInstallResult.Installed)
         assertEquals(listOf(50, 100), progressEvents.map { it.percent })
@@ -247,7 +247,7 @@ class ModelArtifactInstallerTest {
             availableBytes = { 16L },
         )
 
-        val result = installer.install(model)
+        val result = installer.install(model.toArtifactDescriptor())
 
         assertTrue(result is ModelArtifactInstallResult.InstallFailed)
         result as ModelArtifactInstallResult.InstallFailed
@@ -268,11 +268,11 @@ class ModelArtifactInstallerTest {
             byteSource = FakeArtifactByteSource(modelBytes),
             modelRootDirectory = temporaryFolder.root,
         )
-        val installed = installer.install(model)
+        val installed = installer.install(model.toArtifactDescriptor())
 
         assertTrue(installed is ModelArtifactInstallResult.Installed)
 
-        assertTrue(installer.delete(model))
+        assertTrue(installer.delete(model.toArtifactDescriptor()))
         assertFalse(temporaryFolder.root.resolve(model.id).exists())
     }
 

@@ -21,6 +21,7 @@ import dk.schulz.quiettype.R
 import dk.schulz.quiettype.accessibility.QuietTypeAccessibilityService
 import dk.schulz.quiettype.correction.CorrectionModel
 import dk.schulz.quiettype.correction.CorrectionModelCatalog
+import dk.schulz.quiettype.correction.toArtifactDescriptor
 import dk.schulz.quiettype.dictation.DictationBlockReason
 import dk.schulz.quiettype.dictation.DictationSessionBus
 import dk.schulz.quiettype.dictation.DictationSessionEvent
@@ -38,6 +39,7 @@ import dk.schulz.quiettype.models.ModelDownloadDecision
 import dk.schulz.quiettype.models.ModelDownloadPolicy
 import dk.schulz.quiettype.models.ModelDownloadProgress
 import dk.schulz.quiettype.models.ModelInstallState
+import dk.schulz.quiettype.models.toArtifactDescriptor
 import dk.schulz.quiettype.settings.AppSettings
 import dk.schulz.quiettype.settings.AppSettingsStore
 import dk.schulz.quiettype.ui.QuietTypeApp
@@ -178,7 +180,7 @@ class MainActivity : ComponentActivity() {
                     modelCatalogState().catalog.modelById(modelId)?.let { model ->
                         ModelArtifactInstaller(
                             modelRootDirectory = filesDir.resolve("models"),
-                        ).delete(model)
+                        ).delete(model.toArtifactDescriptor())
                     }
                     modelDownloadStatus = getString(R.string.model_deleted_files_template, modelId)
                     modelDownloadProgress = null
@@ -274,7 +276,7 @@ class MainActivity : ComponentActivity() {
             modelDownloadProgress = null
             return
         }
-        val downloadable = model.asDownloadableVoiceModel() ?: return
+        val downloadable = model.toArtifactDescriptor() ?: return
         activeModelDownloadId = model.id
         modelDownloadStatus = getString(R.string.download_starting_template, model.name)
         modelDownloadProgress = ModelDownloadProgress(
@@ -333,7 +335,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun deleteCorrectionModel(model: CorrectionModel) {
-        val downloadable = model.asDownloadableVoiceModel() ?: return
+        val downloadable = model.toArtifactDescriptor() ?: return
         ModelArtifactInstaller(
             modelRootDirectory = filesDir.resolve("correction-models"),
         ).delete(downloadable)
@@ -370,7 +372,7 @@ class MainActivity : ComponentActivity() {
             val result = runCatching {
                 ModelArtifactInstaller(
                     modelRootDirectory = filesDir.resolve("models"),
-                ).install(model) { progress ->
+                ).install(model.toArtifactDescriptor()) { progress ->
                     runOnUiThread {
                         modelDownloadProgress = progress
                         modelDownloadStatus = progress.label(model.name)
@@ -428,24 +430,5 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }.start()
-    }
-
-    private fun CorrectionModel.asDownloadableVoiceModel(): dk.schulz.quiettype.models.VoiceModel? {
-        val modelArtifact = artifact ?: return null
-        return dk.schulz.quiettype.models.VoiceModel(
-            id = id,
-            name = name,
-            description = description,
-            engine = engine,
-            language = "Text correction",
-            sizeMegabytes = sizeMegabytes,
-            license = license,
-            artifact = modelArtifact,
-            isOfflineCapable = true,
-            runtime = dk.schulz.quiettype.models.ModelRuntime(
-                kind = dk.schulz.quiettype.models.ModelRuntimeKind.WhisperCpp,
-                requiredFiles = emptyList(),
-            ),
-        )
     }
 }

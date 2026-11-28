@@ -63,6 +63,27 @@ sealed class ModelArtifactInstallResult {
     ) : ModelArtifactInstallResult()
 }
 
+/**
+ * Everything the installer needs to fetch, verify, and store a downloadable
+ * artifact. Voice models map from their runtime.requiredFiles; correction
+ * models map with none, instead of masquerading as a WhisperCpp VoiceModel.
+ */
+data class ArtifactDescriptor(
+    val id: String,
+    val name: String,
+    val sizeMegabytes: Int,
+    val artifact: ModelArtifact,
+    val requiredRuntimeFiles: List<String> = emptyList(),
+)
+
+fun VoiceModel.toArtifactDescriptor(): ArtifactDescriptor = ArtifactDescriptor(
+    id = id,
+    name = name,
+    sizeMegabytes = sizeMegabytes,
+    artifact = artifact,
+    requiredRuntimeFiles = runtime.requiredFiles,
+)
+
 data class ModelArchiveExtractionLimits(
     val maxEntries: Int = 4_096,
     val maxExtractedBytes: Long = 2L * 1024L * 1024L * 1024L,
@@ -75,7 +96,7 @@ class ModelArtifactInstaller(
     private val availableBytes: () -> Long = { modelRootDirectory.usableSpace },
 ) {
     fun install(
-        model: VoiceModel,
+        model: ArtifactDescriptor,
         onProgress: (ModelDownloadProgress) -> Unit = {},
     ): ModelArtifactInstallResult {
         val directory = model.directory().apply { mkdirs() }
@@ -146,15 +167,15 @@ class ModelArtifactInstaller(
         )
     }
 
-    fun delete(model: VoiceModel): Boolean = model.directory().deleteRecursively()
+    fun delete(model: ArtifactDescriptor): Boolean = model.directory().deleteRecursively()
 
     private fun extractRuntimeFiles(
-        model: VoiceModel,
+        model: ArtifactDescriptor,
         artifactFile: File,
         runtimeDirectory: File,
     ): RuntimeExtractionResult {
         if (!artifactFile.name.endsWith(".tar.bz2")) return RuntimeExtractionResult.NotPrepared
-        if (model.runtime.requiredFiles.isEmpty()) return RuntimeExtractionResult.NotPrepared
+        if (model.requiredRuntimeFiles.isEmpty()) return RuntimeExtractionResult.NotPrepared
 
         runtimeDirectory.deleteRecursively()
         runtimeDirectory.mkdirs()
@@ -195,7 +216,7 @@ class ModelArtifactInstaller(
                     }
                 }
             }
-            if (model.runtime.requiredFiles.all { runtimeDirectory.resolve(it).isFile }) {
+            if (model.requiredRuntimeFiles.all { runtimeDirectory.resolve(it).isFile }) {
                 RuntimeExtractionResult.Prepared
             } else {
                 runtimeDirectory.deleteRecursively()
@@ -207,9 +228,9 @@ class ModelArtifactInstaller(
         }
     }
 
-    private fun VoiceModel.directory(): File = File(modelRootDirectory, id)
+    private fun ArtifactDescriptor.directory(): File = File(modelRootDirectory, id)
 
-    private fun VoiceModel.runtimeDirectory(): File = File(directory(), "runtime")
+    private fun ArtifactDescriptor.runtimeDirectory(): File = File(directory(), "runtime")
 
     private fun ByteArray.toHexString(): String = joinToString(separator = "") { byte -> "%02x".format(byte) }
 

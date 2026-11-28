@@ -1,5 +1,6 @@
 package dk.schulz.quiettype.correction
 
+import dk.schulz.quiettype.models.ArtifactDescriptor
 import dk.schulz.quiettype.models.ModelArtifact
 
 enum class CorrectionRuntimeKind {
@@ -19,6 +20,16 @@ data class CorrectionModel(
     val runtimeKind: CorrectionRuntimeKind = if (isDeterministic) CorrectionRuntimeKind.Deterministic else CorrectionRuntimeKind.Llama,
 ) {
     val isDownloadable: Boolean = artifact != null
+}
+
+/** Download mapping for the installer; null for the built-in deterministic model. */
+fun CorrectionModel.toArtifactDescriptor(): ArtifactDescriptor? = artifact?.let {
+    ArtifactDescriptor(
+        id = id,
+        name = name,
+        sizeMegabytes = sizeMegabytes,
+        artifact = it,
+    )
 }
 
 data class CorrectionModelCatalog(
