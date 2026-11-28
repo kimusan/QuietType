@@ -80,94 +80,75 @@ data class AppSettings(
 }
 
 object AppSettingsCodec {
-    private const val OnboardingComplete = "onboardingComplete"
-    private const val DictationInteractionKey = "dictationInteraction"
-    private const val LocalDictationOnly = "localDictationOnly"
-    private const val TranscriptHistoryEnabled = "transcriptHistoryEnabled"
-    private const val LiveSentenceInsertionEnabled = "liveSentenceInsertionEnabled"
-    private const val CorrectionModelEnabled = "correctionModelEnabled"
-    private const val SelectedCorrectionModelId = "selectedCorrectionModelId"
-    private const val DownloadedCorrectionModelIds = "downloadedCorrectionModelIds"
-    private const val HideInSensitiveFields = "hideInSensitiveFields"
-    private const val SelectedModelId = "selectedModelId"
-    private const val SelectedLanguageProfileId = "selectedLanguageProfileId"
-    private const val PreferredWhisperLanguage = "preferredWhisperLanguage"
-    private const val DownloadedModelIds = "downloadedModelIds"
-    private const val PreparedModelIds = "preparedModelIds"
-    private const val OverlayOffsetXDp = "overlayOffsetXDp"
-    private const val OverlayOffsetYDp = "overlayOffsetYDp"
-    private const val OverlayColorPresetKey = "overlayColorPreset"
-    private const val HiddenTargets = "hiddenTargets"
-
     fun encode(settings: AppSettings): Map<String, String> = mapOf(
-        OnboardingComplete to settings.onboardingComplete.toString(),
-        DictationInteractionKey to settings.dictationInteraction.name,
-        LocalDictationOnly to settings.localDictationOnly.toString(),
-        TranscriptHistoryEnabled to settings.transcriptHistoryEnabled.toString(),
-        LiveSentenceInsertionEnabled to settings.liveSentenceInsertionEnabled.toString(),
-        CorrectionModelEnabled to settings.correctionModelEnabled.toString(),
-        SelectedCorrectionModelId to settings.selectedCorrectionModelId,
-        DownloadedCorrectionModelIds to settings.downloadedCorrectionModelIds.sorted().joinToString(","),
-        HideInSensitiveFields to settings.hideInSensitiveFields.toString(),
-        SelectedModelId to settings.selectedModelId,
-        SelectedLanguageProfileId to settings.selectedLanguageProfileId,
-        PreferredWhisperLanguage to settings.preferredWhisperLanguage.name,
-        DownloadedModelIds to settings.downloadedModelIds.sorted().joinToString(","),
-        PreparedModelIds to settings.preparedModelIds.sorted().joinToString(","),
-        OverlayOffsetXDp to settings.overlayOffsetXDp.toString(),
-        OverlayOffsetYDp to settings.overlayOffsetYDp.toString(),
-        OverlayColorPresetKey to settings.overlayColorPreset.name,
-        HiddenTargets to encodeHiddenTargets(settings.hiddenTargets),
+        AppSettingsKeys.OnboardingComplete to settings.onboardingComplete.toString(),
+        AppSettingsKeys.DictationInteraction to settings.dictationInteraction.name,
+        AppSettingsKeys.LocalDictationOnly to settings.localDictationOnly.toString(),
+        AppSettingsKeys.TranscriptHistoryEnabled to settings.transcriptHistoryEnabled.toString(),
+        AppSettingsKeys.LiveSentenceInsertionEnabled to settings.liveSentenceInsertionEnabled.toString(),
+        AppSettingsKeys.CorrectionModelEnabled to settings.correctionModelEnabled.toString(),
+        AppSettingsKeys.SelectedCorrectionModelId to settings.selectedCorrectionModelId,
+        AppSettingsKeys.DownloadedCorrectionModelIds to settings.downloadedCorrectionModelIds.sorted().joinToString(","),
+        AppSettingsKeys.HideInSensitiveFields to settings.hideInSensitiveFields.toString(),
+        AppSettingsKeys.SelectedModelId to settings.selectedModelId,
+        AppSettingsKeys.SelectedLanguageProfileId to settings.selectedLanguageProfileId,
+        AppSettingsKeys.PreferredWhisperLanguage to settings.preferredWhisperLanguage.name,
+        AppSettingsKeys.DownloadedModelIds to settings.downloadedModelIds.sorted().joinToString(","),
+        AppSettingsKeys.PreparedModelIds to settings.preparedModelIds.sorted().joinToString(","),
+        AppSettingsKeys.OverlayOffsetXDp to settings.overlayOffsetXDp.toString(),
+        AppSettingsKeys.OverlayOffsetYDp to settings.overlayOffsetYDp.toString(),
+        AppSettingsKeys.OverlayColorPreset to settings.overlayColorPreset.name,
+        AppSettingsKeys.HiddenTargets to encodeHiddenTargets(settings.hiddenTargets),
     )
 
     fun decode(values: Map<String, String>): AppSettings {
         val defaults = AppSettings.default()
         return AppSettings(
-            onboardingComplete = values[OnboardingComplete]?.toBooleanStrictOrNull()
+            onboardingComplete = values[AppSettingsKeys.OnboardingComplete]?.toBooleanStrictOrNull()
                 ?: defaults.onboardingComplete,
-            dictationInteraction = values[DictationInteractionKey]?.let(::decodeInteraction)
+            dictationInteraction = values[AppSettingsKeys.DictationInteraction]?.let(::decodeInteraction)
                 ?: defaults.dictationInteraction,
-            localDictationOnly = values[LocalDictationOnly]?.toBooleanStrictOrNull()
+            localDictationOnly = values[AppSettingsKeys.LocalDictationOnly]?.toBooleanStrictOrNull()
                 ?: defaults.localDictationOnly,
-            transcriptHistoryEnabled = values[TranscriptHistoryEnabled]?.toBooleanStrictOrNull()
+            transcriptHistoryEnabled = values[AppSettingsKeys.TranscriptHistoryEnabled]?.toBooleanStrictOrNull()
                 ?: defaults.transcriptHistoryEnabled,
-            liveSentenceInsertionEnabled = values[LiveSentenceInsertionEnabled]?.toBooleanStrictOrNull()
+            liveSentenceInsertionEnabled = values[AppSettingsKeys.LiveSentenceInsertionEnabled]?.toBooleanStrictOrNull()
                 ?: defaults.liveSentenceInsertionEnabled,
-            correctionModelEnabled = values[CorrectionModelEnabled]?.toBooleanStrictOrNull()
+            correctionModelEnabled = values[AppSettingsKeys.CorrectionModelEnabled]?.toBooleanStrictOrNull()
                 ?: defaults.correctionModelEnabled,
-            selectedCorrectionModelId = values[SelectedCorrectionModelId]
+            selectedCorrectionModelId = values[AppSettingsKeys.SelectedCorrectionModelId]
                 ?.takeIf { CorrectionModelCatalog.default().modelById(it) != null }
                 ?: defaults.selectedCorrectionModelId,
-            downloadedCorrectionModelIds = values[DownloadedCorrectionModelIds]?.split(',')
+            downloadedCorrectionModelIds = values[AppSettingsKeys.DownloadedCorrectionModelIds]?.split(',')
                 ?.map { it.trim() }
                 ?.filter { it.isNotBlank() }
                 ?.toSet()
                 ?: defaults.downloadedCorrectionModelIds,
-            hideInSensitiveFields = values[HideInSensitiveFields]?.toBooleanStrictOrNull()
+            hideInSensitiveFields = values[AppSettingsKeys.HideInSensitiveFields]?.toBooleanStrictOrNull()
                 ?: defaults.hideInSensitiveFields,
-            selectedModelId = values[SelectedModelId]?.takeIf { it.isNotBlank() }
+            selectedModelId = values[AppSettingsKeys.SelectedModelId]?.takeIf { it.isNotBlank() }
                 ?: defaults.selectedModelId,
-            selectedLanguageProfileId = values[SelectedLanguageProfileId]?.takeIf { it.isNotBlank() }
+            selectedLanguageProfileId = values[AppSettingsKeys.SelectedLanguageProfileId]?.takeIf { it.isNotBlank() }
                 ?: defaults.selectedLanguageProfileId,
-            preferredWhisperLanguage = values[PreferredWhisperLanguage]?.let(::decodeWhisperPreferredLanguage)
+            preferredWhisperLanguage = values[AppSettingsKeys.PreferredWhisperLanguage]?.let(::decodeWhisperPreferredLanguage)
                 ?: defaults.preferredWhisperLanguage,
-            downloadedModelIds = values[DownloadedModelIds]?.split(',')
+            downloadedModelIds = values[AppSettingsKeys.DownloadedModelIds]?.split(',')
                 ?.map { it.trim() }
                 ?.filter { it.isNotBlank() }
                 ?.toSet()
                 ?: defaults.downloadedModelIds,
-            preparedModelIds = values[PreparedModelIds]?.split(',')
+            preparedModelIds = values[AppSettingsKeys.PreparedModelIds]?.split(',')
                 ?.map { it.trim() }
                 ?.filter { it.isNotBlank() }
                 ?.toSet()
                 ?: defaults.preparedModelIds,
-            overlayOffsetXDp = values[OverlayOffsetXDp]?.toIntOrNull()?.coerceAtLeast(0)
+            overlayOffsetXDp = values[AppSettingsKeys.OverlayOffsetXDp]?.toIntOrNull()?.coerceAtLeast(0)
                 ?: defaults.overlayOffsetXDp,
-            overlayOffsetYDp = values[OverlayOffsetYDp]?.toIntOrNull()?.coerceAtLeast(0)
+            overlayOffsetYDp = values[AppSettingsKeys.OverlayOffsetYDp]?.toIntOrNull()?.coerceAtLeast(0)
                 ?: defaults.overlayOffsetYDp,
-            overlayColorPreset = values[OverlayColorPresetKey]?.let(::decodeOverlayColorPreset)
+            overlayColorPreset = values[AppSettingsKeys.OverlayColorPreset]?.let(::decodeOverlayColorPreset)
                 ?: defaults.overlayColorPreset,
-            hiddenTargets = values[HiddenTargets]?.let(::decodeHiddenTargets)
+            hiddenTargets = values[AppSettingsKeys.HiddenTargets]?.let(::decodeHiddenTargets)
                 ?: defaults.hiddenTargets,
         )
     }
