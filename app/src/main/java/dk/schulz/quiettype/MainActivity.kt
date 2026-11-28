@@ -17,6 +17,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import android.widget.Toast
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
 import dk.schulz.quiettype.R
 import dk.schulz.quiettype.accessibility.QuietTypeAccessibilityService
 import dk.schulz.quiettype.correction.CorrectionModel
@@ -31,11 +32,12 @@ import dk.schulz.quiettype.dictation.RecognizerResidency
 import dk.schulz.quiettype.dictation.applyEvent
 import dk.schulz.quiettype.history.DictationHistoryEntry
 import dk.schulz.quiettype.history.DictationHistoryStore
-import dk.schulz.quiettype.models.ModelArtifactInstallResult
 import dk.schulz.quiettype.models.ModelArtifactInstaller
 import dk.schulz.quiettype.models.ModelCatalogReducer
 import dk.schulz.quiettype.models.ModelCatalogState
+import dk.schulz.quiettype.models.ModelDownloadCoordinator
 import dk.schulz.quiettype.models.ModelDownloadDecision
+import dk.schulz.quiettype.models.ModelDownloadOutcome
 import dk.schulz.quiettype.models.ModelDownloadPolicy
 import dk.schulz.quiettype.models.ModelDownloadProgress
 import dk.schulz.quiettype.models.ModelInstallState
@@ -54,6 +56,7 @@ class MainActivity : ComponentActivity() {
     private var modelDownloadProgress by mutableStateOf<ModelDownloadProgress?>(null)
     private var activeModelDownloadId by mutableStateOf<String?>(null)
     private var historyEntries by mutableStateOf<List<DictationHistoryEntry>>(emptyList())
+    private lateinit var downloadCoordinator: ModelDownloadCoordinator
 
     // The recording service owns the session state; the UI only applies the events
     // it publishes, so the on-screen state can never disagree with reality.
@@ -80,6 +83,7 @@ class MainActivity : ComponentActivity() {
         historyEntries = historyStore.load()
         refreshRuntimeStatus()
         DictationSessionBus.addListener(sessionEventListener)
+        downloadCoordinator = ModelDownloadCoordinator(lifecycleScope)
 
         fun saveSettings(settings: AppSettings) {
             appSettings = settings
@@ -271,47 +275,21 @@ class MainActivity : ComponentActivity() {
         model: CorrectionModel,
         onSettingsReady: (AppSettings) -> Unit,
     ) {
-        if (activeModelDownloadId != null) {
-            modelDownloadStatus = getString(R.string.download_already_running)
-            modelDownloadProgress = null
-            return
-        }
-        val downloadable = model.toArtifactDescriptor() ?: return
-        activeModelDownloadId = model.id
-        modelDownloadStatus = getString(R.string.download_starting_template, model.name)
-        modelDownloadProgress = ModelDownloadProgress(
-            modelId = model.id,
-            bytesRead = 0L,
-            totalBytes = model.sizeMegabytes.toLong() * 1024L * 1024L,
-        )
-        Thread {
-            val result = runCatching {
-                ModelArtifactInstaller(
-                    modelRootDirectory = filesDir.resolve("correction-models"),
-                ).install(downloadable) { progress ->
-                    runOnUiThread {
-                        modelDownloadProgress = progress
-                        modelDownloadStatus = progress.label(model.name)
-                    }
-                }
-            }.getOrElse { error ->
-                runOnUiThread {
-                    activeModelDownloadId = null
-                    modelDownloadProgress = null
-                    modelDownloadStatus = getString(
-                        R.string.download_failed_template,
-                        model.name,
-                        error.message ?: error::class.java.simpleName,
-                    )
-                }
-                return@Thread
-            }
-
-            runOnUiThread {
+        val descriptor = model.toArtifactDescriptor() ?: return
+        val started = downloadCoordinator.download(
+            descriptor = descriptor,
+            installer = ModelArtifactInstaller(
+                modelRootDirectory = filesDir.resolve("correction-models"),
+            ),
+            onProgress = { progress ->
+                modelDownloadProgress = progress
+                modelDownloadStatus = progress.label(model.name)
+            },
+            onOutcome = { outcome ->
                 activeModelDownloadId = null
                 modelDownloadProgress = null
-                when (result) {
-                    is ModelArtifactInstallResult.Installed -> {
+                when (outcome) {
+                    is ModelDownloadOutcome.Installed -> {
                         onSettingsReady(
                             appSettings.copy(
                                 selectedCorrectionModelId = model.id,
@@ -322,16 +300,32 @@ class MainActivity : ComponentActivity() {
                         modelDownloadStatus = getString(R.string.correction_model_verified_template, model.name)
                     }
 
-                    is ModelArtifactInstallResult.ChecksumMismatch -> {
+                    ModelDownloadOutcome.ChecksumMismatch -> {
                         modelDownloadStatus = getString(R.string.checksum_mismatch_not_kept_template, model.name)
                     }
 
-                    is ModelArtifactInstallResult.InstallFailed -> {
-                        modelDownloadStatus = getString(R.string.could_not_store_template, model.name, result.reason)
+                    is ModelDownloadOutcome.InstallFailed -> {
+                        modelDownloadStatus = getString(R.string.could_not_store_template, model.name, outcome.reason)
+                    }
+
+                    is ModelDownloadOutcome.Error -> {
+                        modelDownloadStatus = getString(R.string.download_failed_template, model.name, outcome.message)
                     }
                 }
-            }
-        }.start()
+            },
+        )
+        if (started) {
+            activeModelDownloadId = model.id
+            modelDownloadStatus = getString(R.string.download_starting_template, model.name)
+            modelDownloadProgress = ModelDownloadProgress(
+                modelId = model.id,
+                bytesRead = 0L,
+                totalBytes = model.sizeMegabytes.toLong() * 1024L * 1024L,
+            )
+        } else {
+            modelDownloadStatus = getString(R.string.download_already_running)
+            modelDownloadProgress = null
+        }
     }
 
     private fun deleteCorrectionModel(model: CorrectionModel) {
@@ -361,74 +355,68 @@ class MainActivity : ComponentActivity() {
                 return
             }
         }
-        activeModelDownloadId = model.id
-        modelDownloadStatus = getString(R.string.download_starting_template, model.name)
-        modelDownloadProgress = ModelDownloadProgress(
-            modelId = model.id,
-            bytesRead = 0L,
-            totalBytes = model.sizeMegabytes.toLong() * 1024L * 1024L,
-        )
-        Thread {
-            val result = runCatching {
-                ModelArtifactInstaller(
-                    modelRootDirectory = filesDir.resolve("models"),
-                ).install(model.toArtifactDescriptor()) { progress ->
-                    runOnUiThread {
-                        modelDownloadProgress = progress
-                        modelDownloadStatus = progress.label(model.name)
-                    }
-                }
-            }.getOrElse { error ->
-                runOnUiThread {
-                    activeModelDownloadId = null
-                    modelDownloadProgress = null
-                    modelDownloadStatus = getString(
-                        R.string.download_failed_template,
-                        model.name,
-                        error.message ?: error::class.java.simpleName,
-                    )
-                }
-                return@Thread
-            }
-
-            runOnUiThread {
+        val started = downloadCoordinator.download(
+            descriptor = model.toArtifactDescriptor(),
+            installer = ModelArtifactInstaller(
+                modelRootDirectory = filesDir.resolve("models"),
+            ),
+            onProgress = { progress ->
+                modelDownloadProgress = progress
+                modelDownloadStatus = progress.label(model.name)
+            },
+            onOutcome = { outcome ->
                 activeModelDownloadId = null
                 modelDownloadProgress = null
-                when (result) {
-                    is ModelArtifactInstallResult.Installed -> {
+                when (outcome) {
+                    is ModelDownloadOutcome.Installed -> {
                         // A reinstalled model replaces the runtime files a
                         // resident recognizer may still be using; evict it.
                         RecognizerResidency.shared.evictAll()
                         val currentState = modelCatalogState()
                         val downloaded = ModelCatalogReducer.markDownloaded(currentState, modelId)
-                        val updated = if (result.installState == ModelInstallState.PreparedForDictation) {
+                        val updated = if (outcome.installState == ModelInstallState.PreparedForDictation) {
                             ModelCatalogReducer.markPrepared(downloaded, modelId)
                         } else {
                             downloaded
                         }
-                        modelDownloadStatus = if (result.installState == ModelInstallState.PreparedForDictation) {
+                        modelDownloadStatus = if (outcome.installState == ModelInstallState.PreparedForDictation) {
                             getString(R.string.model_verified_prepared_template, model.name)
                         } else {
                             getString(R.string.model_verified_stored_template, model.name)
                         }
                         onSettingsReady(
                             appSettings.copy(
-                                selectedModelId = appSettings.selectedModelId,
                                 downloadedModelIds = updated.downloadedModelIds,
                                 preparedModelIds = updated.preparedModelIds,
                             ),
                         )
                     }
 
-                    is ModelArtifactInstallResult.ChecksumMismatch -> {
+                    ModelDownloadOutcome.ChecksumMismatch -> {
                         modelDownloadStatus = getString(R.string.checksum_mismatch_not_marked_template, model.name)
                     }
 
-                    is ModelArtifactInstallResult.InstallFailed -> {
-                        modelDownloadStatus = getString(R.string.could_not_prepare_template, model.name, result.reason)
+                    is ModelDownloadOutcome.InstallFailed -> {
+                        modelDownloadStatus = getString(R.string.could_not_prepare_template, model.name, outcome.reason)
+                    }
+
+                    is ModelDownloadOutcome.Error -> {
+                        modelDownloadStatus = getString(R.string.download_failed_template, model.name, outcome.message)
                     }
                 }
-            }
-        }.start()
+            },
+        )
+        if (started) {
+            activeModelDownloadId = model.id
+            modelDownloadStatus = getString(R.string.download_starting_template, model.name)
+            modelDownloadProgress = ModelDownloadProgress(
+                modelId = model.id,
+                bytesRead = 0L,
+                totalBytes = model.sizeMegabytes.toLong() * 1024L * 1024L,
+            )
+        } else {
+            modelDownloadStatus = getString(R.string.download_already_running)
+            modelDownloadProgress = null
+        }
     }
 }

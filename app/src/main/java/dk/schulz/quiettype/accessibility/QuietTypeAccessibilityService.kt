@@ -36,12 +36,20 @@ import dk.schulz.quiettype.history.DictationHistoryStore
 import dk.schulz.quiettype.settings.AppSettingsStore
 import dk.schulz.quiettype.settings.DictationInteraction
 import dk.schulz.quiettype.settings.OverlayColorPreset
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 class QuietTypeAccessibilityService : AccessibilityService() {
     private lateinit var settingsStore: AppSettingsStore
     private lateinit var historyStore: DictationHistoryStore
     private lateinit var windowManager: WindowManager
     private val mainHandler = Handler(Looper.getMainLooper())
+    // Service-scoped so Fix work dies with the service instead of leaking
+    // past onDestroy the way a bare Thread would.
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val correctionPipeline by lazy {
         CorrectionPipeline(
             modelRootDirectory = filesDir.resolve("correction-models"),
@@ -185,6 +193,7 @@ class QuietTypeAccessibilityService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        serviceScope.cancel()
         hideOverlay()
         stopDictationRecording()
         liveInsertCoalescer.discard()
@@ -247,6 +256,11 @@ class QuietTypeAccessibilityService : AccessibilityService() {
     }
 
     private fun correctFocusedFieldText() {
+        // One correction at a time: a second Fix tap while the pipeline is
+        // running must not spawn a concurrent rewrite of the same field.
+        if (isCorrectionRunning) {
+            return
+        }
         val focusedNode = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
         if (focusedNode == null) {
             showToast(getString(R.string.no_editable_field_focused))
@@ -271,7 +285,7 @@ class QuietTypeAccessibilityService : AccessibilityService() {
         keepActiveOverlayVisible()
         showToast(getString(R.string.fixing_focused_text))
 
-        Thread {
+        serviceScope.launch {
             val result = correctionPipeline.correct(request, settings)
             mainHandler.post {
                 applyCorrectionResult(
@@ -279,7 +293,7 @@ class QuietTypeAccessibilityService : AccessibilityService() {
                     originalSnapshot = snapshot,
                 )
             }
-        }.start()
+        }
     }
 
     private fun applyCorrectionResult(

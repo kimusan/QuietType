@@ -151,6 +151,7 @@ dependencies {
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.commons.compress)
+    implementation(libs.kotlinx.coroutines.android)
     implementation(project(":llama-android"))
     implementation(sherpaAarCollection)
 
