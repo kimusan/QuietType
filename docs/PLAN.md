@@ -8,7 +8,7 @@
 > that a fresh AI (or human) can take over with zero context.
 
 **Created:** 2026-11-27
-**Last updated:** 2026-11-28 (Phase 0 complete: `3bbd864`…`ed07030`; P1.1 `8c2e221`, P1.2 `00f48ef`, P1.3 `57183b9`, P1.4 `0011a25`+`30ff321`, P1.5 `a0deef2`; P1.6 remains)
+**Last updated:** 2026-11-28 (Phase 0 complete: `3bbd864`…`ed07030`; P1.1 `8c2e221`, P1.2 `00f48ef`, P1.3 `57183b9`, P1.4 `0011a25`+`30ff321`, P1.5 `a0deef2`; P2.0 `3eb0f5c`; P1.6 remains blocked — no device on this host)
 **Review report feeding this plan:** `docs/REVIEW-2026-11-27.md` (five-track audit: architecture, performance, UX, models, privacy/security)
 **Baseline commit:** `ee8a09e` — the original audit's file:line references were verified against this commit.
 
@@ -134,9 +134,10 @@ Phases are ordered by priority; within a phase, items are ordered by dependency/
 
 ### Phase 2 — Model upgrades (benchmark-driven; overlap with Phase 1)
 
-**P2.0 — On-device benchmark harness/notes** — `todo`
+**P2.0 — On-device benchmark harness/notes** — `done` (`3eb0f5c`, 2026-11-28 — harness built; the measurements themselves are owner-executed on a device, §8)
 - **Change:** A short documented procedure (plus optional scripted build variant) to record, per model: load time, RTF at 10/30/60 s, first-token latency, RAM. Results appended to `docs/BENCHMARKS.md` (create it). **All model-swap decisions below cite this file, not desktop WER tables.**
 - **Depends on:** P0.4. **Risk:** none.
+- **Implementation notes:** `docs/BENCHMARKS.md` created: summary-line field reference, per-model × duration procedure (cold load via force-stop, 10/30/60 s runs, RAM cross-check), results-table template. On-device readout without adb (dev host cannot attach a device — §1): new `SessionMetricsHistory` (debug-only in-process ring, 50 lines, 4 JVM tests) fed by the recording service's existing debug sink, surfaced in a new debug-only Settings card ("Session metrics") with Refresh/Copy/Clear — the owner copies summary lines off the device straight into BENCHMARKS.md. Summaries gained `pss=` (process PSS at session end, `Debug.getMemoryInfo()`, debug builds only, sampled after the retain/release decision so resident-recognizer RAM is captured) — the per-model RAM number for the table. Privacy unchanged: durations/counts/model names only.
 
 **P2.1 — Default → Parakeet Ultra int8; add ekko-v1-tiny; demote Whisper tiny/base** — `todo`
 - **Evidence (from `docs/REVIEW-2026-11-27.md` §2.5):** Current default Parakeet TDT v3 int8 = 30.44 mean WER on the RyeAI Danish leaderboard (updated 2026-11-26). Parakeet Ultra int8 (moondream/parakeet-ultra, CC-BY-4.0, 487 MB, pack already published on the sherpa-onnx asr-models release) = drop-in for the existing `OfflineTransducer` runtime, better Danish (FLEURS-da 14.31 vs 18.22), **native punctuation/casing**. ekko-v1-tiny (RyeAI, 129 MB int8 pack) = mean WER 12.14, far better than today's default at ~¼ size; lowercase-only output (pairs with existing correction pass or ekko-pnc). Whisper tiny/base = 96.57/132.57 mean WER on Danish — **unusable**.
@@ -273,6 +274,8 @@ Phases are ordered by priority; within a phase, items are ordered by dependency/
 
 ## 7. Plan changelog
 
+- **2026-11-28 (evening, cont. 5)** — P2.0 done (`3eb0f5c`): benchmark harness for the owner device session — `docs/BENCHMARKS.md` procedure + results template, `SessionMetricsHistory` debug ring (4 tests) with a debug Settings card (Refresh/Copy/Clear, no adb needed), and `pss=` RAM sampling in session summaries (debug builds only). Measurements themselves remain owner-executed (§8 item 6). Full gate green.
+
 - **2026-11-28 (evening, cont. 4)** — Device constraint recorded (owner-confirmed): no Android device can be attached to the dev host (corporate restrictions). P1.6 → `blocked` (owner-executed on a separate device). New §8 consolidates all scattered "verify on device" notes (P1.2–P1.5, P1.6 prep, P2.x benchmarks) into one owner-executed checklist. P4.6 deletion list corrected: `clean*` functions no longer duplicates (since `30ff321`), `OfflineLiveTranscriptCoordinator` already deleted (`0011a25`).
 
 - **2026-11-28 (evening, cont. 3)** — P1.4 done (`30ff321`): newline + formatting support for live inserts (segmenter newline commit boundaries, trailing-newline survival through contract/coalescer/`TextInsertionDraft`, all-caps sentence capitalization; 11 new/updated JVM tests across 4 suites) and `liveSentenceInsertionEnabled` default flipped to `true` per owner decision. §5 Q3 half-answered. New gotcha: `"\n".isNotBlank()` is false. Full gate green.
@@ -293,4 +296,4 @@ The dev host cannot attach an Android device (corporate restrictions, §1). Ever
 3. **Live-insert formatting (P1.4, `30ff321`)** — Dictate with short pauses into a real field (e.g. a notes app): each pause produces a real line break (no lost words, no stray space before the newline), and all-caps ASR output comes out sentence-capitalized (first word, after `.`, after each line break). Text appears while speaking (default is now ON).
 4. **Insertion-path jank (P1.5, `a0deef2`)** — Live dictation into a long multi-hundred-line field: no visible flicker/jank in the target app from the 400 ms whole-field rewrites, and no toast storm (success toast only fires on the final insert).
 5. **P1.6 prep (item blocked here)** — Reproduce the streaming-teardown native abort (start a streaming session, stop quickly, repeat); note the exact sequence. With a debug build, raise offline decode threads 2→4 (`SherpaRuntimeConfig`) and compare `liveRtf`/`finalRtf` in the summary across 10/30/60 s dictations; watch thermals.
-6. **Benchmarks (P2.0/P2.x)** — Follow the harness/procedure once written: per model, record load time, RTF at 10/30/60 s, first-token latency, RAM into `docs/BENCHMARKS.md`. All Phase 2 model decisions cite those numbers.
+6. **Benchmarks (P2.0, `3eb0f5c`)** — Follow `docs/BENCHMARKS.md` (harness is built): per model, cold-load session after force-stop, then 10/30/60 s runs recording `firstText`/`liveRtf`/`finalRtf`/`dropped`/`pss` from the Settings → Session metrics card (Copy button; no adb needed). Paste raw lines and fill the results table in `docs/BENCHMARKS.md`. All Phase 2 model decisions cite those numbers.
