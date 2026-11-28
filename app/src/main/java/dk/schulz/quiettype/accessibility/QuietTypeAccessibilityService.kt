@@ -8,7 +8,6 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.pm.PackageManager
 import android.graphics.PixelFormat
-import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -19,8 +18,6 @@ import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
-import android.widget.LinearLayout
-import android.widget.TextView
 import android.widget.Toast
 import androidx.annotation.ColorInt
 import androidx.core.app.NotificationCompat
@@ -51,12 +48,35 @@ class QuietTypeAccessibilityService : AccessibilityService() {
             llamaEngine = LlamaModelCorrectionEngine(applicationContext),
         )
     }
-    private var overlayView: View? = null
     private var isDictationRecording = false
     private var isDictationProcessing = false
     private var isCorrectionRunning = false
     private var lastDetection: FocusedFieldDetection? = null
     private var lastFocusedSnapshot: FocusedFieldSnapshot? = null
+    private val overlayController by lazy {
+        OverlayViewController(
+            context = this,
+            windowManager = windowManager,
+            layoutParamsFactory = ::overlayLayoutParams,
+            presentationFactory = ::currentOverlayPresentation,
+            dragTouchListenerFactory = {
+                OverlayMoveTouchListener(
+                    windowManager = windowManager,
+                    density = resources.displayMetrics.density,
+                    onMoved = ::persistOverlayPosition,
+                )
+            },
+            dictationTouchListenerFactory = {
+                OverlayDictationTouchListener(
+                    onDictationCommand = ::handleDictationCommand,
+                    interaction = { settingsStore.load().dictationInteraction },
+                    isRecording = { isDictationRecording },
+                )
+            },
+            onFixClicked = ::correctFocusedFieldText,
+            onHideClicked = ::confirmHideCurrentTarget,
+        )
+    }
     private val liveInsertCoalescer by lazy {
         LiveInsertCoalescer(
             coalesceMs = LiveInsertCoalescer.DefaultCoalesceMs,
@@ -149,7 +169,7 @@ class QuietTypeAccessibilityService : AccessibilityService() {
             lastFocusedSnapshot = snapshot
 
             if (detection.shouldShowOverlay) {
-                showOrUpdateOverlay(detection)
+                showOrUpdateOverlay()
             } else if (isDictationRecording || isDictationProcessing) {
                 keepActiveOverlayVisible()
             } else {
@@ -174,66 +194,9 @@ class QuietTypeAccessibilityService : AccessibilityService() {
         super.onDestroy()
     }
 
-    private fun showOrUpdateOverlay(detection: FocusedFieldDetection) {
-        val existing = overlayView as? LinearLayout
-        if (existing != null) {
-            updateOverlayPresentation(existing, detection)
-            return
-        }
-
-        val container = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            elevation = dp(6).toFloat()
-            setPadding(dp(3), dp(2), dp(3), dp(2))
-        }
-        val handle = overlayPart("☰").apply {
-            contentDescription = getString(R.string.overlay_content_drag)
-            setOnTouchListener(
-                OverlayMoveTouchListener(
-                    windowManager = windowManager,
-                    density = resources.displayMetrics.density,
-                    onMoved = ::persistOverlayPosition,
-                ),
-            )
-        }
-        val mic = overlayPart("").apply {
-            setOnTouchListener(
-                OverlayDictationTouchListener(
-                    onDictationCommand = ::handleDictationCommand,
-                    interaction = { settingsStore.load().dictationInteraction },
-                    isRecording = { isDictationRecording },
-                ),
-            )
-        }
-        val correct = overlayPart(getString(R.string.overlay_action_fix)).apply {
-            contentDescription = getString(R.string.overlay_content_fix)
-            setOnClickListener { correctFocusedFieldText() }
-        }
-        val hide = overlayPart("×").apply {
-            contentDescription = getString(R.string.overlay_content_hide)
-            setOnClickListener { confirmHideCurrentTarget() }
-        }
-        container.addView(handle)
-        container.addView(mic)
-        container.addView(correct)
-        container.addView(hide)
-        updateOverlayPresentation(container, detection)
-
-        windowManager.addView(container, overlayLayoutParams())
-        overlayView = container
+    private fun showOrUpdateOverlay() {
+        overlayController.showOrUpdate()
     }
-
-    private fun overlayPart(label: String): TextView = TextView(this).apply {
-        text = label
-        textSize = 16f
-        gravity = Gravity.CENTER
-        minWidth = dp(48)
-        minHeight = dp(40)
-        setPadding(dp(10), dp(4), dp(10), dp(4))
-        setTextColor(0xFFFFFFFF.toInt())
-    }
-
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     private fun hideOverlay() {
         hideOverlay(stopRecording = true)
@@ -241,40 +204,23 @@ class QuietTypeAccessibilityService : AccessibilityService() {
 
     private fun hideOverlay(stopRecording: Boolean) {
         if (stopRecording) stopDictationRecording()
-        overlayView?.let { view ->
-            runCatching { windowManager.removeView(view) }
-        }
-        overlayView = null
+        overlayController.hide()
     }
 
     private fun keepActiveOverlayVisible() {
-        val detection = lastDetection
-        val view = overlayView as? LinearLayout
-        if (detection != null && view != null) {
-            updateOverlayPresentation(view, detection)
+        if (lastDetection != null) {
+            overlayController.updateIfAttached()
         }
     }
 
-    private fun updateOverlayPresentation(view: LinearLayout, detection: FocusedFieldDetection) {
-        val state = currentOverlayState()
-        val label = overlayLabel(detection, state)
+    private fun currentOverlayPresentation(): OverlayPresentation {
         val settings = settingsStore.load()
-        val colorPreset = settings.overlayColorPreset
-        val color = overlayColorFor(state, colorPreset)
-        view.background = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(28).toFloat()
-            setColor(color)
-        }
-        view.contentDescription = label
-        (view.getChildAt(1) as? TextView)?.apply {
-            text = label
-            contentDescription = label
-        }
-        (view.getChildAt(2) as? TextView)?.apply {
-            visibility = if (settings.correctionModelEnabled) View.VISIBLE else View.GONE
-            isEnabled = settings.correctionModelEnabled
-        }
+        val state = currentOverlayState()
+        return OverlayPresentation(
+            label = getString(QuietTypeAccessibilityPresentation.overlayLabel(state = state)),
+            color = overlayColorFor(state, settings.overlayColorPreset),
+            isCorrectionEnabled = settings.correctionModelEnabled,
+        )
     }
 
     private fun confirmHideCurrentTarget() {
@@ -555,9 +501,6 @@ class QuietTypeAccessibilityService : AccessibilityService() {
         isCorrectionRunning -> OverlayDictationState.Fixing
         else -> OverlayDictationState.Idle
     }
-
-    private fun overlayLabel(@Suppress("UNUSED_PARAMETER") detection: FocusedFieldDetection, state: OverlayDictationState): String =
-        getString(QuietTypeAccessibilityPresentation.overlayLabel(state = state))
 
     @SuppressLint("MissingPermission")
     private fun showServiceReadyNotification() {
