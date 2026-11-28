@@ -8,7 +8,7 @@
 > that a fresh AI (or human) can take over with zero context.
 
 **Created:** 2026-11-27
-**Last updated:** 2026-11-28 (Phase 0 complete: P0.1–P0.5 done, commits `3bbd864`…`ed07030`)
+**Last updated:** 2026-11-28 (Phase 0 complete: `3bbd864`…`ed07030`; P1.1 done: `8c2e221`)
 **Review report feeding this plan:** `docs/REVIEW-2026-11-27.md` (five-track audit: architecture, performance, UX, models, privacy/security)
 **Baseline commit:** `ee8a09e` — the original audit's file:line references were verified against this commit.
 
@@ -90,11 +90,12 @@ Phases are ordered by priority; within a phase, items are ordered by dependency/
 
 ### Phase 1 — Perceived latency (1–2 weeks; the "make it fast" core)
 
-**P1.1 — Open the mic before the model loads (ring-buffer replay)** — `todo`
+**P1.1 — Open the mic before the model loads (ring-buffer replay)** — `done` (`8c2e221`, 2026-11-28)
 - **Problem:** Recognizer construction (`:109-116` offline, `:155-161` streaming) happens *before* `AudioRecord` opens (`:168`, `:231-249`), so all speech during model load (est. 0.5–3 s for the ~465 MB int8 model — verify with P0.4) is silently lost. This is the single biggest perceived-latency defect.
 - **Change:** In `onStartCommand`, immediately open `AudioRecord` and start a reader thread filling a ring buffer (sized ≥ 5 s). Once the recognizer is constructed, replay buffered PCM into it, then continue live. Watch the `RECORD_AUDIO` permission gate and foreground-service start order (notification must be posted within the ANR window).
 - **Acceptance:** Words spoken immediately at tap time appear in the transcript; P0.4 metrics show mic-open → model-ready gap covered.
 - **Depends on:** P0.4 (to verify). **Risk:** low-medium (buffer management; ordering vs foreground-service requirements).
+- **Implementation notes:** New `EarlyMicrophoneCapture` (own reader thread, `BoundedChunkBuffer` drop-oldest, 10 s cap, JVM-tested) opens the mic in `startRecognitionSession` before the worker thread spawns; `recorder` is set immediately so the stop path keeps working; `SessionStarted` is published at mic-open time (UI shows Listening while the model loads). Each loop calls `stopReader()`, takes over the still-open `AudioRecord`, and replays buffered audio (offline: seeded into the chunk list under the `RecordingBufferPolicy` 60 s cap; streaming: fed into the stream before live reads). The offline `recordHeldAudio` owns and releases the handed-over recorder in its `finally`; loop `finally`s call `earlyCapture.release()`, which is idempotent. A mic-open failure now publishes `SessionFailed` immediately instead of only surfacing after model load.
 
 **P1.2 — Model residency with idle eviction** — `todo`
 - **Problem:** The recognizer is constructed per dictation and released in `finally` (`:140`, `:211-212`); zero residency. The process stays warm (a11y service) but the model is re-mmapped every time.
@@ -233,6 +234,7 @@ Phases are ordered by priority; within a phase, items are ordered by dependency/
 
 | Date | Decision | Rationale |
 |---|---|---|
+| 2026-11-28 | P1.1: the early-capture reader stops via a flag + 20-empty-read guard, then the recognition loop takes over the *same* `AudioRecord`; buffered audio is replayed (offline: seeded under the 60 s `RecordingBufferPolicy` cap; streaming: fed into the stream first). `SessionStarted` is published at mic-open, not model-ready. | Keeps exactly one open `AudioRecord` per session (no reopen gap or permission re-check), makes the UI show "Listening" during model load, and reuses the existing duration cap instead of inventing a second policy. |
 | 2026-11-28 | Instrumentation emits only durations/counts/model names, sink installed in `onCreate` when `BuildConfig.DEBUG` only. | Project has zero-logging privacy posture; metrics must never carry transcript/audio content, and release builds must stay silent. |
 | 2026-11-28 | Blank final transcripts publish `SessionFailed("no speech")` instead of being dropped silently. | Found while wiring P0.3: `cleanFinalTranscript` returning null meant no terminal event was ever sent, leaving the overlay stuck in "⏳ Thinking" — the same stuck-state class P0.3 was meant to kill. |
 | 2026-11-28 | Commit split technique when two plan steps touch the same file: snapshot combined state to /tmp, `git checkout --` the file, apply the smaller step alone, build, commit, restore snapshot, build, commit. | User requires one conventional commit per plan step; interleaved edits in one file otherwise force squashing steps. |
@@ -264,5 +266,6 @@ Phases are ordered by priority; within a phase, items are ordered by dependency/
 
 ## 7. Plan changelog
 
+- **2026-11-28 (later)** — P1.1 done (`8c2e221`): mic opens before model load via `EarlyMicrophoneCapture` + `BoundedChunkBuffer` (10 s drop-oldest, 4 JVM tests); both loops take over the live recorder and replay buffered audio. Full gate green (`testDebugUnitTest lintDebug assembleDebug`).
 - **2026-11-28** — Phase 0 complete. P0.1 `3bbd864`, P0.2 `890086b`, P0.3 `4b24ff1`, P0.5 `3f226ac`, P0.4 `ed07030`. Verified by `./gradlew testDebugUnitTest assembleDebug` (green, incl. native llama build). New gotchas recorded: sdkmanager platform naming, chronic host disk pressure. Found+fixed during P0.3: blank-final-transcript stuck-Processing state. Environment: local.properties created, SDK platform 37.0 + build-tools 36.0.0 + NDK 28.2.13676358 installed.
 - **2026-11-27** — Initial plan created from `docs/REVIEW-2026-11-27.md`. All items `todo`; baseline `ee8a09e`.
