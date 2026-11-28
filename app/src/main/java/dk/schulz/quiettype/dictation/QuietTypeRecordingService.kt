@@ -20,12 +20,14 @@ import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import com.k2fsa.sherpa.onnx.OfflineStream
 import com.k2fsa.sherpa.onnx.OnlineRecognizer
 import com.k2fsa.sherpa.onnx.OnlineStream
+import dk.schulz.quiettype.BuildConfig
 import dk.schulz.quiettype.R
 import dk.schulz.quiettype.models.ModelCatalog
 import dk.schulz.quiettype.models.ModelRuntimeKind
 import dk.schulz.quiettype.models.VoiceModel
 import dk.schulz.quiettype.settings.AppSettings
 import dk.schulz.quiettype.settings.AppSettingsStore
+import android.util.Log
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -44,6 +46,9 @@ class QuietTypeRecordingService : Service() {
     override fun onCreate() {
         super.onCreate()
         settingsStore = AppSettingsStore(this)
+        if (BuildConfig.DEBUG) {
+            SessionMetrics.sink = { line -> Log.d("QuietTypeMetrics", line) }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -132,7 +137,10 @@ class QuietTypeRecordingService : Service() {
         runtimeDirectory: File,
     ) {
         var recognizer: OfflineRecognizer? = null
+        val metrics = DictationSessionMetrics()
+        metrics.modelName = model.name
         try {
+            val modelLoadStart = metrics.nowMs()
             recognizer = OfflineRecognizer(
                 assetManager = null,
                 config = SherpaRuntimeConfig.buildOfflineRecognizerConfig(
@@ -141,6 +149,7 @@ class QuietTypeRecordingService : Service() {
                     preferredWhisperLanguage = settings.preferredWhisperLanguage,
                 ),
             )
+            metrics.modelLoadMs = metrics.nowMs() - modelLoadStart
             val liveCoordinator = if (settings.liveSentenceInsertionEnabled) OfflineLiveTranscriptCoordinator() else null
             val liveDecodePolicy = if (settings.liveSentenceInsertionEnabled) {
                 OfflineLiveDecodePolicy(
@@ -156,13 +165,16 @@ class QuietTypeRecordingService : Service() {
                 recognizer = recognizer,
                 liveCoordinator = liveCoordinator,
                 liveDecodePolicy = liveDecodePolicy,
+                metrics = metrics,
             )
             if (audioChunks.isEmpty()) {
                 publishSessionFailed("QuietType heard no speech to transcribe.")
                 return
             }
             broadcastProcessingState(true)
+            val finalDecodeStart = metrics.nowMs()
             val finalTranscript = decodeOfflineTranscript(recognizer, audioChunks)
+            metrics.finalDecodeMs = metrics.nowMs() - finalDecodeStart
             val finalDelta = liveCoordinator?.onFinalTranscript(finalTranscript) ?: finalTranscript
             broadcastFinalTranscript(finalDelta)
         } catch (error: Throwable) {
@@ -171,6 +183,7 @@ class QuietTypeRecordingService : Service() {
             publishSessionFailed(reason)
         } finally {
             recognizer?.release()
+            metrics.flush()
             broadcastProcessingState(false)
             keepRecording.set(false)
             stopSelf()
@@ -187,7 +200,10 @@ class QuietTypeRecordingService : Service() {
         var stream: OnlineStream? = null
         var lastText = ""
         val liveSegmenter = if (settings.liveSentenceInsertionEnabled) LiveTranscriptSegmenter() else null
+        val metrics = DictationSessionMetrics()
+        metrics.modelName = model.name
         try {
+            val modelLoadStart = metrics.nowMs()
             recognizer = OnlineRecognizer(
                 assetManager = null,
                 config = SherpaRuntimeConfig.buildOnlineRecognizerConfig(
@@ -195,6 +211,7 @@ class QuietTypeRecordingService : Service() {
                     runtimeDirectory = runtimeDirectory,
                 ),
             )
+            metrics.modelLoadMs = metrics.nowMs() - modelLoadStart
             stream = recognizer.createStream()
             val minBufferSize = AudioRecord.getMinBufferSize(
                 SherpaRuntimeConfig.SampleRateHz,
@@ -216,13 +233,16 @@ class QuietTypeRecordingService : Service() {
             }
             recorder = audioRecord
             val shortBuffer = ShortArray(minBufferSize / 2)
+            val micOpenStart = metrics.nowMs()
             audioRecord.startRecording()
+            metrics.micOpenMs = metrics.nowMs() - micOpenStart
             notifyStatus("QuietType is dictating with ${model.name}.")
             publishSessionStarted(model.name)
             while (keepRecording.get()) {
                 val read = audioRecord.read(shortBuffer, 0, shortBuffer.size)
                 if (read <= 0) continue
                 val floatSamples = FloatArray(read) { index -> shortBuffer[index] / Short.MAX_VALUE.toFloat() }
+                metrics.capturedAudioMs += read * 1000.0 / SherpaRuntimeConfig.SampleRateHz
                 stream.acceptWaveform(floatSamples, SherpaRuntimeConfig.SampleRateHz)
                 while (recognizer.isReady(stream)) {
                     recognizer.decode(stream)
@@ -230,6 +250,7 @@ class QuietTypeRecordingService : Service() {
                 val text = recognizer.getResult(stream).text.trim()
                 if (text.isNotBlank()) {
                     lastText = text
+                    metrics.recordFirstText()
                     liveSegmenter?.nextStableSegment(text)?.let(::broadcastLiveTranscript)
                 }
             }
@@ -250,6 +271,7 @@ class QuietTypeRecordingService : Service() {
             recorder = null
             stream?.release()
             recognizer?.release()
+            metrics.flush()
             broadcastProcessingState(false)
             keepRecording.set(false)
             stopSelf()
@@ -262,6 +284,7 @@ class QuietTypeRecordingService : Service() {
         recognizer: OfflineRecognizer? = null,
         liveCoordinator: OfflineLiveTranscriptCoordinator? = null,
         liveDecodePolicy: OfflineLiveDecodePolicy? = null,
+        metrics: DictationSessionMetrics,
     ): List<FloatArray> {
         val minBufferSize = AudioRecord.getMinBufferSize(
             SherpaRuntimeConfig.SampleRateHz,
@@ -287,7 +310,9 @@ class QuietTypeRecordingService : Service() {
         recorder = audioRecord
         try {
             val shortBuffer = ShortArray(minBufferSize / 2)
+            val micOpenStart = metrics.nowMs()
             audioRecord.startRecording()
+            metrics.micOpenMs = metrics.nowMs() - micOpenStart
             notifyStatus("QuietType is dictating with $modelName.")
             while (keepRecording.get()) {
                 val read = audioRecord.read(shortBuffer, 0, shortBuffer.size)
@@ -304,15 +329,23 @@ class QuietTypeRecordingService : Service() {
                 }
                 chunks += FloatArray(samplesToKeep) { index -> shortBuffer[index] / Short.MAX_VALUE.toFloat() }
                 capturedSamples += samplesToKeep
+                metrics.capturedAudioMs = capturedSamples * 1000.0 / SherpaRuntimeConfig.SampleRateHz
                 if (
                     recognizer != null &&
                     liveCoordinator != null &&
                     liveDecodePolicy != null &&
                     liveDecodePolicy.onSamplesCaptured(capturedSamples)
                 ) {
-                    liveCoordinator.onPartialTranscript(
-                        decodeOfflineTranscript(recognizer, chunks),
-                    )?.let(::broadcastLiveTranscript)
+                    val decodeStart = metrics.nowMs()
+                    val partial = decodeOfflineTranscript(recognizer, chunks)
+                    metrics.recordLiveDecode(
+                        decodeMs = metrics.nowMs() - decodeStart,
+                        audioMs = metrics.capturedAudioMs,
+                    )
+                    liveCoordinator.onPartialTranscript(partial)?.let {
+                        metrics.recordFirstText()
+                        broadcastLiveTranscript(it)
+                    }
                 }
                 if (capturedSamples >= maxSamples) {
                     notifyStatus("QuietType reached the ${RecordingBufferPolicy.DefaultMaxOfflineDurationSeconds}-second offline dictation limit. Processing locally.")
