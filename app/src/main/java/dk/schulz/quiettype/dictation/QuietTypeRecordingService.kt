@@ -6,9 +6,11 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
+import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.os.Build
@@ -48,6 +50,29 @@ class QuietTypeRecordingService : Service() {
         if (BuildConfig.DEBUG) {
             SessionMetrics.sink = { line -> Log.d("QuietTypeMetrics", line) }
         }
+        registerMemoryPressureEviction()
+    }
+
+    /**
+     * Frees the resident recognizer when the system is under memory pressure.
+     * Registered on the application context so it survives service teardown.
+     */
+    private fun registerMemoryPressureEviction() {
+        if (memoryCallbacksRegistered) return
+        memoryCallbacksRegistered = true
+        applicationContext.registerComponentCallbacks(object : ComponentCallbacks2 {
+            override fun onTrimMemory(level: Int) {
+                if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) {
+                    RecognizerResidency.shared.evictAll()
+                }
+            }
+
+            override fun onLowMemory() {
+                RecognizerResidency.shared.evictAll()
+            }
+
+            override fun onConfigurationChanged(newConfig: Configuration) {}
+        })
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -159,20 +184,25 @@ class QuietTypeRecordingService : Service() {
         micOpenMs: Double,
     ) {
         var recognizer: OfflineRecognizer? = null
+        var sessionFailed = false
+        val cacheKey = "${model.id}|${settings.preferredWhisperLanguage}"
         val metrics = DictationSessionMetrics()
         metrics.modelName = model.name
         metrics.micOpenMs = micOpenMs
         try {
-            val modelLoadStart = metrics.nowMs()
-            recognizer = OfflineRecognizer(
-                assetManager = null,
-                config = SherpaRuntimeConfig.buildOfflineRecognizerConfig(
-                    model = model,
-                    runtimeDirectory = runtimeDirectory,
-                    preferredWhisperLanguage = settings.preferredWhisperLanguage,
-                ),
-            )
-            metrics.modelLoadMs = metrics.nowMs() - modelLoadStart
+            recognizer = RecognizerResidency.shared.acquire(cacheKey) as? OfflineRecognizer
+            if (recognizer == null) {
+                val modelLoadStart = metrics.nowMs()
+                recognizer = OfflineRecognizer(
+                    assetManager = null,
+                    config = SherpaRuntimeConfig.buildOfflineRecognizerConfig(
+                        model = model,
+                        runtimeDirectory = runtimeDirectory,
+                        preferredWhisperLanguage = settings.preferredWhisperLanguage,
+                    ),
+                )
+                metrics.modelLoadMs = metrics.nowMs() - modelLoadStart
+            }
             val liveCoordinator = if (settings.liveSentenceInsertionEnabled) OfflineLiveTranscriptCoordinator() else null
             val liveDecodePolicy = if (settings.liveSentenceInsertionEnabled) {
                 OfflineLiveDecodePolicy(
@@ -203,11 +233,17 @@ class QuietTypeRecordingService : Service() {
             val finalDelta = liveCoordinator?.onFinalTranscript(finalTranscript) ?: finalTranscript
             broadcastFinalTranscript(finalDelta)
         } catch (error: Throwable) {
+            sessionFailed = true
             val reason = "QuietType dictation stopped: ${error.message ?: error::class.java.simpleName}."
             notifyStatus(reason)
             publishSessionFailed(reason)
         } finally {
-            recognizer?.release()
+            val resident = recognizer
+            if (resident != null && !sessionFailed) {
+                RecognizerResidency.shared.retain(cacheKey, resident) { (it as OfflineRecognizer).release() }
+            } else {
+                resident?.release()
+            }
             earlyCapture.release()
             metrics.flush()
             broadcastProcessingState(false)
@@ -227,20 +263,25 @@ class QuietTypeRecordingService : Service() {
         var recognizer: OnlineRecognizer? = null
         var stream: OnlineStream? = null
         var lastText = ""
+        var sessionFailed = false
+        val cacheKey = model.id
         val liveSegmenter = if (settings.liveSentenceInsertionEnabled) LiveTranscriptSegmenter() else null
         val metrics = DictationSessionMetrics()
         metrics.modelName = model.name
         metrics.micOpenMs = micOpenMs
         try {
-            val modelLoadStart = metrics.nowMs()
-            recognizer = OnlineRecognizer(
-                assetManager = null,
-                config = SherpaRuntimeConfig.buildOnlineRecognizerConfig(
-                    model = model,
-                    runtimeDirectory = runtimeDirectory,
-                ),
-            )
-            metrics.modelLoadMs = metrics.nowMs() - modelLoadStart
+            recognizer = RecognizerResidency.shared.acquire(cacheKey) as? OnlineRecognizer
+            if (recognizer == null) {
+                val modelLoadStart = metrics.nowMs()
+                recognizer = OnlineRecognizer(
+                    assetManager = null,
+                    config = SherpaRuntimeConfig.buildOnlineRecognizerConfig(
+                        model = model,
+                        runtimeDirectory = runtimeDirectory,
+                    ),
+                )
+                metrics.modelLoadMs = metrics.nowMs() - modelLoadStart
+            }
             stream = recognizer.createStream()
             earlyCapture.stopReader()
             val audioRecord = earlyCapture.requireAudioRecord()
@@ -283,13 +324,19 @@ class QuietTypeRecordingService : Service() {
             val finalText = liveSegmenter?.remainingSegment(lastText) ?: lastText
             broadcastFinalTranscript(finalText)
         } catch (error: Throwable) {
+            sessionFailed = true
             val reason = "QuietType dictation stopped: ${error.message ?: error::class.java.simpleName}."
             notifyStatus(reason)
             publishSessionFailed(reason)
         } finally {
+            val resident = recognizer
+            if (resident != null && !sessionFailed) {
+                RecognizerResidency.shared.retain(cacheKey, resident) { (it as OnlineRecognizer).release() }
+            } else {
+                resident?.release()
+            }
             earlyCapture.release()
             stream?.release()
-            recognizer?.release()
             metrics.flush()
             broadcastProcessingState(false)
             keepRecording.set(false)
@@ -465,6 +512,11 @@ class QuietTypeRecordingService : Service() {
         private const val ChannelId = "quiettype_dictation"
         private const val NotificationId = 1001
         private const val ActionStop = "dk.schulz.quiettype.action.STOP_RECORDING"
+
+        // Guards the process-wide trim-memory callback registration; the service
+        // can be created and destroyed many times per process lifetime.
+        @Volatile
+        private var memoryCallbacksRegistered = false
 
         fun startIntent(context: Context): Intent = Intent(context, QuietTypeRecordingService::class.java)
         fun stopIntent(context: Context): Intent = Intent(context, QuietTypeRecordingService::class.java).apply {

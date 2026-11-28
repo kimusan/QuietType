@@ -25,6 +25,7 @@ import dk.schulz.quiettype.dictation.DictationSessionBus
 import dk.schulz.quiettype.dictation.DictationSessionEvent
 import dk.schulz.quiettype.dictation.DictationSessionState
 import dk.schulz.quiettype.dictation.QuietTypeRecordingService
+import dk.schulz.quiettype.dictation.RecognizerResidency
 import dk.schulz.quiettype.dictation.applyEvent
 import dk.schulz.quiettype.history.DictationHistoryEntry
 import dk.schulz.quiettype.history.DictationHistoryStore
@@ -170,6 +171,9 @@ class MainActivity : ComponentActivity() {
                     historyEntries = emptyList()
                 },
                 onDeleteModel = { modelId ->
+                    // The resident recognizer (if any) may belong to the deleted
+                    // model; its files are gone, so evict it from memory.
+                    RecognizerResidency.shared.evictAll()
                     modelCatalogState().catalog.modelById(modelId)?.let { model ->
                         ModelArtifactInstaller(
                             modelRootDirectory = filesDir.resolve("models"),
@@ -381,6 +385,9 @@ class MainActivity : ComponentActivity() {
                 modelDownloadProgress = null
                 when (result) {
                     is ModelArtifactInstallResult.Installed -> {
+                        // A reinstalled model replaces the runtime files a
+                        // resident recognizer may still be using; evict it.
+                        RecognizerResidency.shared.evictAll()
                         val currentState = modelCatalogState()
                         val downloaded = ModelCatalogReducer.markDownloaded(currentState, modelId)
                         val updated = if (result.installState == ModelInstallState.PreparedForDictation) {
