@@ -8,7 +8,7 @@
 > that a fresh AI (or human) can take over with zero context.
 
 **Created:** 2026-11-27
-**Last updated:** 2026-11-28 (Phase 0 complete: `3bbd864`…`ed07030`; P1.1 `8c2e221`, P1.2 `00f48ef`)
+**Last updated:** 2026-11-28 (Phase 0 complete: `3bbd864`…`ed07030`; P1.1 `8c2e221`, P1.2 `00f48ef`, P1.3 `57183b9`)
 **Review report feeding this plan:** `docs/REVIEW-2026-11-27.md` (five-track audit: architecture, performance, UX, models, privacy/security)
 **Baseline commit:** `ee8a09e` — the original audit's file:line references were verified against this commit.
 
@@ -104,11 +104,12 @@ Phases are ordered by priority; within a phase, items are ordered by dependency/
 - **Depends on:** P0.4, P1.1 (ordering). **Risk:** medium (RAM on low-end devices; native release semantics).
 - **Implementation notes:** New `RecognizerResidency` (7 JVM tests, injectable scheduler): single-slot cache — at most ONE recognizer resident to bound RAM. Key = `model.id|whisperLanguage` (offline) / `model.id` (streaming); a key mismatch on acquire releases the stale entry immediately (handles model switch). Eviction: 5-min idle timer (main-looper Handler), `registerComponentCallbacks` on the application context at `TRIM_MEMORY_RUNNING_CRITICAL`/`onLowMemory`, and explicit `evictAll()` from MainActivity on model delete and on dictation-model (re)install success (files change under a resident recognizer). Recognizers are retained only after a *clean* session; any exception releases immediately. On cache hit, `metrics.modelLoadMs` stays 0 → summary prints `load=n/a`, making residency directly visible in debug metrics. **Still to verify on device:** actual RAM held, eviction timer tuning, and that native `release()` from the main thread (idle eviction) is safe — it currently only ever ran on the worker thread.
 
-**P1.3 — Split audio-read and decode threads** — `todo`
+**P1.3 — Split audio-read and decode threads** — `done` (`57183b9`, 2026-11-28)
 - **Problem:** One thread (`QuietTypeSherpaRecognition`, `:86-100`) runs the AudioRecord read loop *and* offline decodes. The ring buffer holds only ~100–200 ms (`minBufferSize` coerced to ≥3200 bytes, `:163-167, 226-230`), so any decode slower than that silently drops mic audio. Structural backpressure flaw.
 - **Change:** Reader thread → bounded `BlockingQueue`/channel → decoder thread(s). Drop-oldest policy on overflow with a counter in metrics. Set `Process.setThreadPriority(THREAD_PRIORITY_URGENT_AUDIO)` on the reader. Consider a partial wakelock for long dictations.
 - **Acceptance:** Zero dropped-frame counters during a 60 s live dictation on a mid-range device; decode duration no longer bounded by audio integrity.
 - **Depends on:** P1.1 (reader restructure). **Risk:** medium (introduces concurrency into a single-threaded design; needs careful cancellation).
+- **Implementation notes:** Built on P1.1's reader instead of a new thread: `EarlyMicrophoneCapture`'s reader now runs the **entire session** at `THREAD_PRIORITY_URGENT_AUDIO`, feeding a new `BoundedAudioQueue` (bounded drop-oldest, blocking `poll(timeout)`, `close()` = session-end signal; 7 JVM tests incl. blocking and close semantics). Both loops became pure consumers — no `AudioRecord` handling remains in the recognition loops; load-phase audio is simply first in the queue, so the explicit replay/seed code from P1.1 was deleted. Session end: loop exits on `keepRecording=false` → `stopReader()` (joins reader, closes queue) → drain remaining chunks so the utterance tail is kept. Drop-oldest losses are counted and surfaced as `dropped=` in the metrics summary (`dropped=n/a` = none). Offline cap-hit still stops the session cleanly. **Wakelock not added** (foreground service + screen-on usage assumed) — revisit if users report screen-off truncation. **Still to verify on device:** `dropped=` stays `n/a` through a 60 s live dictation on a mid-range device.
 
 **P1.4 — Incremental offline live decode; then default live insertion ON** — `todo`
 - **Problem:** Every 2 s the live path re-decodes the **entire** accumulated buffer into a fresh `OfflineStream` (`:266-275`, `:299-311`) — O(T²) total; at the 60 s cap that's ~30 full re-decodes. Then the final decode re-decodes everything once more (`:134`). And with `liveSentenceInsertionEnabled = false` (default, `AppSettings.kt:64`), *nothing* appears until that final full decode.
@@ -267,6 +268,7 @@ Phases are ordered by priority; within a phase, items are ordered by dependency/
 
 ## 7. Plan changelog
 
+- **2026-11-28 (evening)** — P1.3 done (`57183b9`): reader/decode thread split via `BoundedAudioQueue`; early-capture reader runs the whole session at urgent-audio priority; loops are pure consumers; drop counter surfaced as `dropped=` in metrics. `BoundedChunkBuffer` replaced by `BoundedAudioQueue` (7 tests). Full gate green. Wakelock deliberately deferred (noted on P1.3).
 - **2026-11-28 (later still)** — P1.2 done (`00f48ef`): `RecognizerResidency` single-slot process-scoped recognizer cache with idle/pressure/mismatch eviction (7 JVM tests); recognizers retained on clean sessions only; MainActivity evicts on model delete/reinstall. Full gate green. Open device-validation items recorded on P1.2.
 - **2026-11-28 (later)** — P1.1 done (`8c2e221`): mic opens before model load via `EarlyMicrophoneCapture` + `BoundedChunkBuffer` (10 s drop-oldest, 4 JVM tests); both loops take over the live recorder and replay buffered audio. Full gate green (`testDebugUnitTest lintDebug assembleDebug`).
 - **2026-11-28** — Phase 0 complete. P0.1 `3bbd864`, P0.2 `890086b`, P0.3 `4b24ff1`, P0.5 `3f226ac`, P0.4 `ed07030`. Verified by `./gradlew testDebugUnitTest assembleDebug` (green, incl. native llama build). New gotchas recorded: sdkmanager platform naming, chronic host disk pressure. Found+fixed during P0.3: blank-final-transcript stuck-Processing state. Environment: local.properties created, SDK platform 37.0 + build-tools 36.0.0 + NDK 28.2.13676358 installed.
