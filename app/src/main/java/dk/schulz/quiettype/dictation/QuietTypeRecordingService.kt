@@ -11,7 +11,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
-import android.media.AudioFormat
 import android.media.AudioRecord
 import android.os.Build
 import android.os.IBinder
@@ -162,6 +161,7 @@ class QuietTypeRecordingService : Service() {
                     notifyStatus("${model.name} is not supported for dictation yet.")
                     publishSessionFailed("${model.name} is not supported for dictation yet.")
                     earlyCapture.release()
+                    recorder = null
                 }
             }
         }, "QuietTypeSherpaRecognition").apply { start() }
@@ -212,11 +212,9 @@ class QuietTypeRecordingService : Service() {
             } else {
                 null
             }
-            earlyCapture.stopReader()
             val audioChunks = recordHeldAudio(
                 modelName = model.name,
-                audioRecord = earlyCapture.requireAudioRecord(),
-                bufferedChunks = earlyCapture.takeBufferedAudio(),
+                earlyCapture = earlyCapture,
                 recognizer = recognizer,
                 liveCoordinator = liveCoordinator,
                 liveDecodePolicy = liveDecodePolicy,
@@ -245,6 +243,7 @@ class QuietTypeRecordingService : Service() {
                 resident?.release()
             }
             earlyCapture.release()
+            recorder = null
             metrics.flush()
             broadcastProcessingState(false)
             keepRecording.set(false)
@@ -283,39 +282,38 @@ class QuietTypeRecordingService : Service() {
                 metrics.modelLoadMs = metrics.nowMs() - modelLoadStart
             }
             stream = recognizer.createStream()
-            earlyCapture.stopReader()
-            val audioRecord = earlyCapture.requireAudioRecord()
-            val minBufferSize = AudioRecord.getMinBufferSize(
-                SherpaRuntimeConfig.SampleRateHz,
-                AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT,
-            ).coerceAtLeast(SherpaRuntimeConfig.SampleRateHz / 5)
-            val shortBuffer = ShortArray(minBufferSize / 2)
 
-            // Replay speech captured while the model was loading into the
-            // stream before continuing with live audio.
-            earlyCapture.takeBufferedAudio().forEach { chunk ->
+            // Consume audio from the early-capture reader thread; chunks that
+            // arrived while the model was loading are simply first in the queue.
+            val activeStream = requireNotNull(stream)
+            val activeRecognizer = requireNotNull(recognizer)
+
+            fun feed(chunk: FloatArray) {
                 metrics.capturedAudioMs += chunk.size * 1000.0 / SherpaRuntimeConfig.SampleRateHz
-                stream.acceptWaveform(chunk, SherpaRuntimeConfig.SampleRateHz)
-            }
-            audioRecord.startRecording()
-            notifyStatus("QuietType is dictating with ${model.name}.")
-            while (keepRecording.get()) {
-                val read = audioRecord.read(shortBuffer, 0, shortBuffer.size)
-                if (read <= 0) continue
-                val floatSamples = FloatArray(read) { index -> shortBuffer[index] / Short.MAX_VALUE.toFloat() }
-                metrics.capturedAudioMs += read * 1000.0 / SherpaRuntimeConfig.SampleRateHz
-                stream.acceptWaveform(floatSamples, SherpaRuntimeConfig.SampleRateHz)
-                while (recognizer.isReady(stream)) {
-                    recognizer.decode(stream)
+                activeStream.acceptWaveform(chunk, SherpaRuntimeConfig.SampleRateHz)
+                while (activeRecognizer.isReady(activeStream)) {
+                    activeRecognizer.decode(activeStream)
                 }
-                val text = recognizer.getResult(stream).text.trim()
+                val text = activeRecognizer.getResult(activeStream).text.trim()
                 if (text.isNotBlank()) {
                     lastText = text
                     metrics.recordFirstText()
                     liveSegmenter?.nextStableSegment(text)?.let(::broadcastLiveTranscript)
                 }
             }
+
+            notifyStatus("QuietType is dictating with ${model.name}.")
+            while (keepRecording.get()) {
+                earlyCapture.pollChunk(PollChunkTimeoutMs)?.let(::feed)
+            }
+            // The user stopped; end the reader, then drain whatever it queued.
+            earlyCapture.stopReader()
+            while (true) {
+                val chunk = earlyCapture.pollChunk(0) ?: break
+                feed(chunk)
+            }
+            metrics.droppedAudioMs =
+                earlyCapture.droppedSamples() * 1000.0 / SherpaRuntimeConfig.SampleRateHz
             // Avoid a final native decode during service teardown. On the current sherpa
             // Android runtime this path can abort the process after the foreground
             // service is stopped, which also restarts the accessibility overlay. Use
@@ -336,6 +334,7 @@ class QuietTypeRecordingService : Service() {
                 resident?.release()
             }
             earlyCapture.release()
+            recorder = null
             stream?.release()
             metrics.flush()
             broadcastProcessingState(false)
@@ -344,87 +343,74 @@ class QuietTypeRecordingService : Service() {
         }
     }
 
-    @SuppressLint("MissingPermission")
     private fun recordHeldAudio(
         modelName: String,
-        audioRecord: AudioRecord,
-        bufferedChunks: List<FloatArray>,
+        earlyCapture: EarlyMicrophoneCapture,
         recognizer: OfflineRecognizer? = null,
         liveCoordinator: OfflineLiveTranscriptCoordinator? = null,
         liveDecodePolicy: OfflineLiveDecodePolicy? = null,
         metrics: DictationSessionMetrics,
     ): List<FloatArray> {
-        val minBufferSize = AudioRecord.getMinBufferSize(
-            SherpaRuntimeConfig.SampleRateHz,
-            AudioFormat.CHANNEL_IN_MONO,
-            AudioFormat.ENCODING_PCM_16BIT,
-        ).coerceAtLeast(SherpaRuntimeConfig.SampleRateHz / 5)
         val chunks = mutableListOf<FloatArray>()
         var capturedSamples = 0
         val maxSamples = RecordingBufferPolicy.maxSamples()
 
-        // Seed with speech captured while the model was loading, respecting the
-        // same offline duration cap as live audio.
-        bufferedChunks.forEach { chunk ->
+        // Appends a chunk under the offline duration cap; false means the cap
+        // was reached and recording must stop.
+        fun accept(chunk: FloatArray): Boolean {
             val samplesToKeep = RecordingBufferPolicy.samplesToKeep(
                 currentSamples = capturedSamples,
                 nextSamples = chunk.size,
                 maxSamples = maxSamples,
             )
-            if (!RecordingBufferPolicy.shouldAcceptMoreSamples(capturedSamples, samplesToKeep, maxSamples)) return@forEach
+            if (!RecordingBufferPolicy.shouldAcceptMoreSamples(capturedSamples, samplesToKeep, maxSamples)) return false
             chunks += if (samplesToKeep == chunk.size) chunk else chunk.copyOf(samplesToKeep)
             capturedSamples += samplesToKeep
+            metrics.capturedAudioMs = capturedSamples * 1000.0 / SherpaRuntimeConfig.SampleRateHz
+            return true
         }
-        metrics.capturedAudioMs = capturedSamples * 1000.0 / SherpaRuntimeConfig.SampleRateHz
 
-        try {
-            val shortBuffer = ShortArray(minBufferSize / 2)
-            audioRecord.startRecording()
-            notifyStatus("QuietType is dictating with $modelName.")
-            while (keepRecording.get()) {
-                val read = audioRecord.read(shortBuffer, 0, shortBuffer.size)
-                if (read <= 0) continue
-                val samplesToKeep = RecordingBufferPolicy.samplesToKeep(
-                    currentSamples = capturedSamples,
-                    nextSamples = read,
-                    maxSamples = maxSamples,
+        // Consume audio from the early-capture reader thread; chunks that
+        // arrived while the model was loading are simply first in the queue.
+        notifyStatus("QuietType is dictating with $modelName.")
+        var capped = false
+        while (keepRecording.get()) {
+            val chunk = earlyCapture.pollChunk(PollChunkTimeoutMs) ?: continue
+            if (!accept(chunk)) {
+                capped = true
+                notifyStatus("QuietType reached the ${RecordingBufferPolicy.DefaultMaxOfflineDurationSeconds}-second offline dictation limit. Processing locally.")
+                keepRecording.set(false)
+                break
+            }
+            if (
+                recognizer != null &&
+                liveCoordinator != null &&
+                liveDecodePolicy != null &&
+                liveDecodePolicy.onSamplesCaptured(capturedSamples)
+            ) {
+                val decodeStart = metrics.nowMs()
+                val partial = decodeOfflineTranscript(recognizer, chunks)
+                metrics.recordLiveDecode(
+                    decodeMs = metrics.nowMs() - decodeStart,
+                    audioMs = metrics.capturedAudioMs,
                 )
-                if (!RecordingBufferPolicy.shouldAcceptMoreSamples(capturedSamples, samplesToKeep, maxSamples)) {
-                    notifyStatus("QuietType reached the ${RecordingBufferPolicy.DefaultMaxOfflineDurationSeconds}-second offline dictation limit. Processing locally.")
-                    keepRecording.set(false)
-                    break
-                }
-                chunks += FloatArray(samplesToKeep) { index -> shortBuffer[index] / Short.MAX_VALUE.toFloat() }
-                capturedSamples += samplesToKeep
-                metrics.capturedAudioMs = capturedSamples * 1000.0 / SherpaRuntimeConfig.SampleRateHz
-                if (
-                    recognizer != null &&
-                    liveCoordinator != null &&
-                    liveDecodePolicy != null &&
-                    liveDecodePolicy.onSamplesCaptured(capturedSamples)
-                ) {
-                    val decodeStart = metrics.nowMs()
-                    val partial = decodeOfflineTranscript(recognizer, chunks)
-                    metrics.recordLiveDecode(
-                        decodeMs = metrics.nowMs() - decodeStart,
-                        audioMs = metrics.capturedAudioMs,
-                    )
-                    liveCoordinator.onPartialTranscript(partial)?.let {
-                        metrics.recordFirstText()
-                        broadcastLiveTranscript(it)
-                    }
-                }
-                if (capturedSamples >= maxSamples) {
-                    notifyStatus("QuietType reached the ${RecordingBufferPolicy.DefaultMaxOfflineDurationSeconds}-second offline dictation limit. Processing locally.")
-                    keepRecording.set(false)
-                    break
+                liveCoordinator.onPartialTranscript(partial)?.let {
+                    metrics.recordFirstText()
+                    broadcastLiveTranscript(it)
                 }
             }
-        } finally {
-            runCatching { audioRecord.stop() }
-            audioRecord.release()
-            if (recorder === audioRecord) recorder = null
         }
+        // The user stopped (or the cap was hit); end the reader, then drain
+        // whatever it queued so the utterance tail is not lost.
+        earlyCapture.stopReader()
+        if (!capped) {
+            while (true) {
+                val chunk = earlyCapture.pollChunk(0) ?: break
+                if (!accept(chunk)) break
+            }
+        }
+        metrics.droppedAudioMs =
+            earlyCapture.droppedSamples() * 1000.0 / SherpaRuntimeConfig.SampleRateHz
         return chunks
     }
 
@@ -512,6 +498,10 @@ class QuietTypeRecordingService : Service() {
         private const val ChannelId = "quiettype_dictation"
         private const val NotificationId = 1001
         private const val ActionStop = "dk.schulz.quiettype.action.STOP_RECORDING"
+
+        // How long the decode loop waits for the next mic chunk before
+        // re-checking the recording flag.
+        private const val PollChunkTimeoutMs = 200L
 
         // Guards the process-wide trim-memory callback registration; the service
         // can be created and destroyed many times per process lifetime.

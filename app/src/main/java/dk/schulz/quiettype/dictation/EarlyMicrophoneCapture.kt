@@ -4,22 +4,24 @@ import android.annotation.SuppressLint
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.os.Process
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Opens the microphone and buffers PCM immediately when a dictation starts, so
- * no speech is lost while the ASR model is still loading into memory.
+ * Opens the microphone and reads PCM on a dedicated urgent-priority thread for
+ * the whole dictation session, so no speech is lost while the ASR model loads
+ * and slow decodes can never stall mic reads.
  *
- * The service starts the capture before constructing the recognizer, then stops
- * the early reader and hands the still-recording AudioRecord plus the buffered
- * audio over to the recognition loop once the model is ready. If the model load
- * fails, [release] closes the microphone again.
+ * The service starts the capture before constructing the recognizer; the
+ * reader pushes chunks into a bounded drop-oldest queue that the recognition
+ * loop consumes. Audio captured during model load is simply first in the
+ * queue. If the capture cannot start, [release] closes the microphone again.
  */
 class EarlyMicrophoneCapture(
     private val sampleRateHz: Int = SherpaRuntimeConfig.SampleRateHz,
     maxBufferedSamples: Int = sampleRateHz * MaxBufferedSeconds,
 ) {
-    private val buffer = BoundedChunkBuffer(maxBufferedSamples)
+    private val queue = BoundedAudioQueue(maxBufferedSamples)
     private val keepReading = AtomicBoolean(false)
     private var audioRecord: AudioRecord? = null
     private var readerThread: Thread? = null
@@ -46,6 +48,7 @@ class EarlyMicrophoneCapture(
         audioRecord = record
         keepReading.set(true)
         readerThread = Thread({
+            Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
             val shortBuffer = ShortArray(minBufferSize / 2)
             var emptyReads = 0
             record.startRecording()
@@ -58,25 +61,32 @@ class EarlyMicrophoneCapture(
                     continue
                 }
                 emptyReads = 0
-                buffer.append(FloatArray(read) { index -> shortBuffer[index] / Short.MAX_VALUE.toFloat() })
+                queue.offer(FloatArray(read) { index -> shortBuffer[index] / Short.MAX_VALUE.toFloat() })
             }
         }, "QuietTypeEarlyCapture").apply { start() }
         return true
     }
 
     /**
-     * Stops the early reader thread but keeps the AudioRecord open; the
-     * recognition loop takes over reading from it. Audio read after this point
-     * waits in the recorder's own short internal buffer.
+     * Takes the next audio chunk, waiting up to [timeoutMs]. Returns null on
+     * timeout, or once the reader has stopped and the queue is drained.
+     */
+    fun pollChunk(timeoutMs: Long): FloatArray? = queue.poll(timeoutMs)
+
+    /** Samples dropped by the queue's drop-oldest policy, for metrics. */
+    fun droppedSamples(): Long = queue.droppedSamplesTotal()
+
+    /**
+     * Stops the reader thread and closes the queue; pending polls drain the
+     * remaining chunks and then return null. The AudioRecord stays open (and
+     * still recording) until [release] — but nothing reads it anymore.
      */
     fun stopReader() {
         keepReading.set(false)
         readerThread?.join(1_000)
         readerThread = null
+        queue.close()
     }
-
-    /** Drains the audio captured while the model was loading. */
-    fun takeBufferedAudio(): List<FloatArray> = buffer.drain()
 
     fun requireAudioRecord(): AudioRecord = requireNotNull(audioRecord) {
         "Early microphone capture was not started"
@@ -87,6 +97,7 @@ class EarlyMicrophoneCapture(
         keepReading.set(false)
         readerThread?.join(1_000)
         readerThread = null
+        queue.close()
         runCatching { audioRecord?.stop() }
         runCatching { audioRecord?.release() }
         audioRecord = null
@@ -96,34 +107,4 @@ class EarlyMicrophoneCapture(
         const val MaxBufferedSeconds = 10
         const val MaxConsecutiveEmptyReads = 20
     }
-}
-
-/**
- * Latest-N audio chunk store for the early capture window: when the sample cap
- * is exceeded the oldest chunks are dropped, so the buffer always holds the
- * most recent audio captured during model load.
- */
-class BoundedChunkBuffer(private val maxSamples: Int) {
-    private val chunks = ArrayDeque<FloatArray>()
-    private var samples = 0
-
-    @Synchronized
-    fun append(chunk: FloatArray) {
-        chunks.addLast(chunk)
-        samples += chunk.size
-        while (samples > maxSamples && chunks.size > 1) {
-            samples -= chunks.removeFirst().size
-        }
-    }
-
-    @Synchronized
-    fun drain(): List<FloatArray> {
-        val drained = chunks.toList()
-        chunks.clear()
-        samples = 0
-        return drained
-    }
-
-    @Synchronized
-    fun totalSamples(): Int = samples
 }

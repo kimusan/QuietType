@@ -16,6 +16,7 @@ class SessionMetricsTest {
             lastLiveDecodeMs = 900.0
             lastLiveAudioMs = 6000.0
             finalDecodeMs = 800.0
+            droppedAudioMs = 150.0
         }
 
         val summary = metrics.summary()
@@ -28,6 +29,7 @@ class SessionMetricsTest {
         assertTrue(summary.contains("liveDecodes=3"))
         assertTrue(summary.contains("liveRtf=0.15"))
         assertTrue(summary.contains("finalRtf=0.10"))
+        assertTrue(summary.contains("dropped=150ms"))
     }
 
     @Test

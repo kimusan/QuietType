@@ -40,6 +40,7 @@ class DictationSessionMetrics(
     var lastLiveAudioMs: Double = 0.0
     var firstTextMs: Double = 0.0
     var finalDecodeMs: Double = 0.0
+    var droppedAudioMs: Double = 0.0
 
     private val sessionStartMs = nowMs()
 
@@ -83,6 +84,7 @@ class DictationSessionMetrics(
             append(" firstText=").append(format(firstTextMs))
             append(" final=").append(format(finalDecodeMs))
             append(" finalRtf=").append(String.format(Locale.ROOT, "%.2f", finalRtf))
+            append(" dropped=").append(format(droppedAudioMs))
             append(" total=").append(format(sessionMs))
         }
     }
