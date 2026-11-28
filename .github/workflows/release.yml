@@ -1,0 +1,57 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    name: Build and attach debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Accept Android SDK licenses
+        # AGP auto-installs the pinned platform, build-tools, and NDK
+        # 28.2.13676358 (needed by the llama-android native build) but only
+        # when the licenses are accepted.
+        run: yes | sdkmanager --licenses > /dev/null
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      # Same gate as CI: a tag must not ship an APK from a red build.
+      - name: Full gate
+        run: ./gradlew testDebugUnitTest lintDebug assembleDebug --stacktrace
+
+      - name: Attach debug APK to pre-release
+        # Debug build (debug-signed, sideload-ready; the release build is
+        # unsigned). It includes the Session metrics card needed for the
+        # owner-run device validation checklist (docs/PLAN.md section 8).
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          cp app/build/outputs/apk/debug/app-debug.apk "QuietType-${TAG}-debug.apk"
+          gh release create "$TAG" "QuietType-${TAG}-debug.apk" \
+            --title "QuietType ${TAG}" \
+            --prerelease \
+            --notes "Pre-release debug build for device validation (docs/PLAN.md section 8).
+
+          Sideload: allow your browser or file manager to install unknown apps, then open the APK (arm64-only).
+
+          Debug builds include the Settings card 'Session metrics' used for the benchmark checklist; no transcript or audio content is ever logged or leaves the device."
