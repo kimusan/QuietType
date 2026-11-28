@@ -24,14 +24,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import dk.schulz.quiettype.R
-import dk.schulz.quiettype.dictation.DictationSessionState
-import dk.schulz.quiettype.history.DictationHistoryEntry
-import dk.schulz.quiettype.models.ModelCatalogState
-import dk.schulz.quiettype.models.ModelDownloadProgress
 import dk.schulz.quiettype.onboarding.OnboardingAction
 import dk.schulz.quiettype.onboarding.OnboardingFlow
 import dk.schulz.quiettype.onboarding.OnboardingPermissionStatus
-import dk.schulz.quiettype.settings.AppSettings
 import dk.schulz.quiettype.ui.screens.QuietTypeAboutScreen
 import dk.schulz.quiettype.ui.screens.QuietTypeHistoryScreen
 import dk.schulz.quiettype.ui.screens.QuietTypeModelsScreen
@@ -41,91 +36,31 @@ import dk.schulz.quiettype.ui.theme.QuietTypeTheme
 
 @Composable
 fun QuietTypeApp(
-    appSettings: AppSettings = AppSettings.default(),
-    dictationState: DictationSessionState = DictationSessionState.idle(hasMicrophonePermission = false),
-    modelCatalogState: ModelCatalogState = ModelCatalogState.default(),
-    modelDownloadStatus: String? = null,
-    modelDownloadProgress: ModelDownloadProgress? = null,
-    isModelDownloadActive: Boolean = false,
-    isAccessibilityEnabled: Boolean = false,
-    historyEntries: List<DictationHistoryEntry> = emptyList(),
-    onSettingsChange: (AppSettings) -> Unit = {},
-    onOpenAccessibilitySettings: () -> Unit = {},
-    onRequestMicrophonePermission: () -> Unit = {},
-    onStartRecordingShell: () -> Unit = {},
-    onStopRecordingShell: () -> Unit = {},
-    onSelectModel: (String) -> Unit = {},
-    onSelectLanguageProfile: (String) -> Unit = {},
-    onDownloadModel: (String) -> Unit = {},
-    onDeleteModel: (String) -> Unit = {},
-    onSelectCorrectionModel: (String) -> Unit = {},
-    onDeleteCorrectionModel: (String) -> Unit = {},
-    onCopyHistoryEntry: (DictationHistoryEntry) -> Unit = {},
-    onDeleteHistoryEntry: (String) -> Unit = {},
-    onClearHistory: () -> Unit = {},
+    state: QuietTypeUiState = QuietTypeUiState(),
+    events: QuietTypeUiEvents = QuietTypeUiEvents(),
 ) {
     QuietTypeTheme {
-        QuietTypeHomeScreen(
-            appSettings = appSettings,
-            dictationState = dictationState,
-            modelCatalogState = modelCatalogState,
-            modelDownloadStatus = modelDownloadStatus,
-            modelDownloadProgress = modelDownloadProgress,
-            isModelDownloadActive = isModelDownloadActive,
-            isAccessibilityEnabled = isAccessibilityEnabled,
-            historyEntries = historyEntries,
-            onSettingsChange = onSettingsChange,
-            onOpenAccessibilitySettings = onOpenAccessibilitySettings,
-            onRequestMicrophonePermission = onRequestMicrophonePermission,
-            onStartRecordingShell = onStartRecordingShell,
-            onStopRecordingShell = onStopRecordingShell,
-            onSelectModel = onSelectModel,
-            onSelectLanguageProfile = onSelectLanguageProfile,
-            onDownloadModel = onDownloadModel,
-            onDeleteModel = onDeleteModel,
-            onSelectCorrectionModel = onSelectCorrectionModel,
-            onDeleteCorrectionModel = onDeleteCorrectionModel,
-            onCopyHistoryEntry = onCopyHistoryEntry,
-            onDeleteHistoryEntry = onDeleteHistoryEntry,
-            onClearHistory = onClearHistory,
-        )
+        QuietTypeHomeScreen(state = state, events = events)
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun QuietTypeHomeScreen(
-    appSettings: AppSettings,
-    dictationState: DictationSessionState,
-    modelCatalogState: ModelCatalogState,
-    modelDownloadStatus: String?,
-    modelDownloadProgress: ModelDownloadProgress?,
-    isModelDownloadActive: Boolean,
-    isAccessibilityEnabled: Boolean,
-    historyEntries: List<DictationHistoryEntry>,
-    onSettingsChange: (AppSettings) -> Unit,
-    onOpenAccessibilitySettings: () -> Unit,
-    onRequestMicrophonePermission: () -> Unit,
-    onStartRecordingShell: () -> Unit,
-    onStopRecordingShell: () -> Unit,
-    onSelectModel: (String) -> Unit,
-    onSelectLanguageProfile: (String) -> Unit,
-    onDownloadModel: (String) -> Unit,
-    onDeleteModel: (String) -> Unit,
-    onSelectCorrectionModel: (String) -> Unit,
-    onDeleteCorrectionModel: (String) -> Unit,
-    onCopyHistoryEntry: (DictationHistoryEntry) -> Unit,
-    onDeleteHistoryEntry: (String) -> Unit,
-    onClearHistory: () -> Unit,
+    state: QuietTypeUiState,
+    events: QuietTypeUiEvents,
     modifier: Modifier = Modifier,
 ) {
+    val appSettings = state.appSettings
+    val dictationState = state.dictationState
+    val modelCatalogState = state.modelCatalogState
     val onboardingFlow = remember { OnboardingFlow.default() }
     var currentStep by rememberSaveable { mutableIntStateOf(0) }
     var selectedSection by rememberSaveable {
         mutableIntStateOf(if (appSettings.onboardingComplete) 1 else 0)
     }
     val onboardingPermissionStatus = OnboardingPermissionStatus(
-        isAccessibilityEnabled = isAccessibilityEnabled,
+        isAccessibilityEnabled = state.isAccessibilityEnabled,
         hasMicrophonePermission = dictationState.hasMicrophonePermission,
         isSelectedModelReady = modelCatalogState.isReadyForDictation,
     )
@@ -152,15 +87,15 @@ fun QuietTypeHomeScreen(
                 QuietTypeModelsScreen(
                     appSettings = appSettings,
                     modelCatalogState = modelCatalogState,
-                    modelDownloadStatus = modelDownloadStatus,
-                    modelDownloadProgress = modelDownloadProgress,
-                    isModelDownloadActive = isModelDownloadActive,
-                    onSelectModel = onSelectModel,
-                    onSelectLanguageProfile = onSelectLanguageProfile,
-                    onDownloadModel = onDownloadModel,
-                    onDeleteModel = onDeleteModel,
-                    onSelectCorrectionModel = onSelectCorrectionModel,
-                    onDeleteCorrectionModel = onDeleteCorrectionModel,
+                    modelDownloadStatus = state.modelDownloadStatus,
+                    modelDownloadProgress = state.modelDownloadProgress,
+                    isModelDownloadActive = state.isModelDownloadActive,
+                    onSelectModel = events.onSelectModel,
+                    onSelectLanguageProfile = events.onSelectLanguageProfile,
+                    onDownloadModel = events.onDownloadModel,
+                    onDeleteModel = events.onDeleteModel,
+                    onSelectCorrectionModel = events.onSelectCorrectionModel,
+                    onDeleteCorrectionModel = events.onDeleteCorrectionModel,
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(horizontal = 24.dp, vertical = 12.dp),
@@ -184,7 +119,7 @@ fun QuietTypeHomeScreen(
                             onBack = { currentStep = onboardingFlow.previousIndex(currentStep) },
                             onNext = {
                                 if (currentStep == onboardingFlow.lastStepIndex) {
-                                    onSettingsChange(appSettings.completeOnboarding())
+                                    events.onSettingsChange(appSettings.completeOnboarding())
                                     selectedSection = 1
                                 } else {
                                     currentStep = onboardingFlow.nextIndex(currentStep)
@@ -192,8 +127,8 @@ fun QuietTypeHomeScreen(
                             },
                             onStepAction = { action ->
                                 when (action) {
-                                    OnboardingAction.OpenAccessibilitySettings -> onOpenAccessibilitySettings()
-                                    OnboardingAction.RequestMicrophonePermission -> onRequestMicrophonePermission()
+                                    OnboardingAction.OpenAccessibilitySettings -> events.onOpenAccessibilitySettings()
+                                    OnboardingAction.RequestMicrophonePermission -> events.onRequestMicrophonePermission()
                                     OnboardingAction.OpenModels -> selectedSection = 2
                                     OnboardingAction.None -> Unit
                                 }
@@ -202,22 +137,24 @@ fun QuietTypeHomeScreen(
 
                         1 -> QuietTypeSettingsScreen(
                             appSettings = appSettings,
-                            isAccessibilityEnabled = isAccessibilityEnabled,
+                            isAccessibilityEnabled = state.isAccessibilityEnabled,
                             dictationState = dictationState,
-                            onSettingsChange = onSettingsChange,
-                            onOpenAccessibilitySettings = onOpenAccessibilitySettings,
-                            onRequestMicrophonePermission = onRequestMicrophonePermission,
-                            onStartRecordingShell = onStartRecordingShell,
-                            onStopRecordingShell = onStopRecordingShell,
+                            onSettingsChange = events.onSettingsChange,
+                            onOpenAccessibilitySettings = events.onOpenAccessibilitySettings,
+                            onRequestMicrophonePermission = events.onRequestMicrophonePermission,
+                            onStartRecordingShell = events.onStartRecordingShell,
+                            onStopRecordingShell = events.onStopRecordingShell,
                         )
 
                         3 -> QuietTypeHistoryScreen(
-                            historyEntries = historyEntries,
+                            historyEntries = state.historyEntries,
                             historyEnabled = appSettings.transcriptHistoryEnabled,
-                            onCopyHistoryEntry = onCopyHistoryEntry,
-                            onDeleteHistoryEntry = onDeleteHistoryEntry,
-                            onClearHistory = onClearHistory,
-                            onEnableHistory = { onSettingsChange(appSettings.copy(transcriptHistoryEnabled = true)) },
+                            onCopyHistoryEntry = events.onCopyHistoryEntry,
+                            onDeleteHistoryEntry = events.onDeleteHistoryEntry,
+                            onClearHistory = events.onClearHistory,
+                            onEnableHistory = {
+                                events.onSettingsChange(appSettings.copy(transcriptHistoryEnabled = true))
+                            },
                         )
 
                         else -> QuietTypeAboutScreen()
@@ -264,29 +201,6 @@ private fun sectionIcon(index: Int): String = when (index) {
 @Composable
 private fun QuietTypeHomeScreenPreview() {
     QuietTypeTheme(dynamicColor = false) {
-        QuietTypeHomeScreen(
-            appSettings = AppSettings.default(),
-            dictationState = DictationSessionState.idle(hasMicrophonePermission = false),
-            modelCatalogState = ModelCatalogState.default(),
-            modelDownloadStatus = null,
-            modelDownloadProgress = null,
-            isModelDownloadActive = false,
-            isAccessibilityEnabled = false,
-            historyEntries = emptyList(),
-            onSettingsChange = {},
-            onOpenAccessibilitySettings = {},
-            onRequestMicrophonePermission = {},
-            onStartRecordingShell = {},
-            onStopRecordingShell = {},
-            onSelectModel = {},
-            onSelectLanguageProfile = {},
-            onDownloadModel = {},
-            onDeleteModel = {},
-            onSelectCorrectionModel = {},
-            onDeleteCorrectionModel = {},
-            onCopyHistoryEntry = {},
-            onDeleteHistoryEntry = {},
-            onClearHistory = {},
-        )
+        QuietTypeHomeScreen(state = QuietTypeUiState(), events = QuietTypeUiEvents())
     }
 }

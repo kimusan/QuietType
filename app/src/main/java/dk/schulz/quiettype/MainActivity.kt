@@ -41,6 +41,8 @@ import dk.schulz.quiettype.models.ModelInstallState
 import dk.schulz.quiettype.models.toArtifactDescriptor
 import dk.schulz.quiettype.settings.AppSettings
 import dk.schulz.quiettype.ui.QuietTypeApp
+import dk.schulz.quiettype.ui.QuietTypeUiEvents
+import dk.schulz.quiettype.ui.QuietTypeUiState
 import dk.schulz.quiettype.util.hasMicrophonePermission
 
 class MainActivity : ComponentActivity() {
@@ -90,108 +92,112 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             QuietTypeApp(
-                appSettings = appSettings,
-                dictationState = dictationState,
-                modelCatalogState = modelCatalogState(),
-                modelDownloadStatus = modelDownloadStatus,
-                modelDownloadProgress = modelDownloadProgress,
-                isModelDownloadActive = activeModelDownloadId != null,
-                isAccessibilityEnabled = isAccessibilityEnabled,
-                historyEntries = historyEntries,
-                onSettingsChange = ::saveSettings,
-                onOpenAccessibilitySettings = {
-                    startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                },
-                onRequestMicrophonePermission = {
-                    microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                },
-                onStartRecordingShell = ::startRecordingShell,
-                onStopRecordingShell = ::stopRecordingShell,
-                onSelectModel = { modelId ->
-                    saveSettings(appSettings.copy(selectedModelId = modelId))
-                },
-                onSelectLanguageProfile = { profileId ->
-                    modelCatalogState().catalog.profileById(profileId)?.let { profile ->
-                        if (profile.isCustom || profile.defaultModelId == null) {
-                            saveSettings(appSettings.copy(selectedLanguageProfileId = profile.id))
-                            return@let
+                state = QuietTypeUiState(
+                    appSettings = appSettings,
+                    dictationState = dictationState,
+                    modelCatalogState = modelCatalogState(),
+                    modelDownloadStatus = modelDownloadStatus,
+                    modelDownloadProgress = modelDownloadProgress,
+                    isModelDownloadActive = activeModelDownloadId != null,
+                    isAccessibilityEnabled = isAccessibilityEnabled,
+                    historyEntries = historyEntries,
+                ),
+                events = QuietTypeUiEvents(
+                    onSettingsChange = ::saveSettings,
+                    onOpenAccessibilitySettings = {
+                        startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                    },
+                    onRequestMicrophonePermission = {
+                        microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    },
+                    onStartRecordingShell = ::startRecordingShell,
+                    onStopRecordingShell = ::stopRecordingShell,
+                    onSelectModel = { modelId ->
+                        saveSettings(appSettings.copy(selectedModelId = modelId))
+                    },
+                    onSelectLanguageProfile = { profileId ->
+                        modelCatalogState().catalog.profileById(profileId)?.let { profile ->
+                            if (profile.isCustom || profile.defaultModelId == null) {
+                                saveSettings(appSettings.copy(selectedLanguageProfileId = profile.id))
+                                return@let
+                            }
+                            val updatedSettings = appSettings.copy(
+                                selectedLanguageProfileId = profile.id,
+                                selectedModelId = profile.defaultModelId,
+                            )
+                            saveSettings(updatedSettings)
+                            if (
+                                !updatedSettings.downloadedModelIds.contains(profile.defaultModelId) &&
+                                !updatedSettings.preparedModelIds.contains(profile.defaultModelId)
+                            ) {
+                                startModelDownload(
+                                    modelId = profile.defaultModelId,
+                                    onSettingsReady = ::saveSettings,
+                                )
+                            }
                         }
-                        val updatedSettings = appSettings.copy(
-                            selectedLanguageProfileId = profile.id,
-                            selectedModelId = profile.defaultModelId,
+                    },
+                    onDownloadModel = { modelId ->
+                        startModelDownload(
+                            modelId = modelId,
+                            onSettingsReady = ::saveSettings,
                         )
-                        saveSettings(updatedSettings)
-                        if (
-                            !updatedSettings.downloadedModelIds.contains(profile.defaultModelId) &&
-                            !updatedSettings.preparedModelIds.contains(profile.defaultModelId)
-                        ) {
-                            startModelDownload(
-                                modelId = profile.defaultModelId,
+                    },
+                    onSelectCorrectionModel = { modelId ->
+                        val model = CorrectionModelCatalog.default().modelById(modelId) ?: return@QuietTypeUiEvents
+                        val updated = appSettings.copy(
+                            selectedCorrectionModelId = modelId,
+                            correctionModelEnabled = true,
+                        )
+                        saveSettings(updated)
+                        if (!model.isDeterministic && !updated.downloadedCorrectionModelIds.contains(modelId)) {
+                            startCorrectionModelDownload(
+                                model = model,
                                 onSettingsReady = ::saveSettings,
                             )
                         }
-                    }
-                },
-                onDownloadModel = { modelId ->
-                    startModelDownload(
-                        modelId = modelId,
-                        onSettingsReady = ::saveSettings,
-                    )
-                },
-                onSelectCorrectionModel = { modelId ->
-                    val model = CorrectionModelCatalog.default().modelById(modelId) ?: return@QuietTypeApp
-                    val updated = appSettings.copy(
-                        selectedCorrectionModelId = modelId,
-                        correctionModelEnabled = true,
-                    )
-                    saveSettings(updated)
-                    if (!model.isDeterministic && !updated.downloadedCorrectionModelIds.contains(modelId)) {
-                        startCorrectionModelDownload(
-                            model = model,
-                            onSettingsReady = ::saveSettings,
+                    },
+                    onDeleteCorrectionModel = { modelId ->
+                        val model = CorrectionModelCatalog.default().modelById(modelId) ?: return@QuietTypeUiEvents
+                        deleteCorrectionModel(model)
+                        saveSettings(
+                            appSettings.copy(
+                                downloadedCorrectionModelIds = appSettings.downloadedCorrectionModelIds - modelId,
+                                correctionModelEnabled = if (appSettings.selectedCorrectionModelId == modelId) false else appSettings.correctionModelEnabled,
+                            ),
                         )
-                    }
-                },
-                onDeleteCorrectionModel = { modelId ->
-                    val model = CorrectionModelCatalog.default().modelById(modelId) ?: return@QuietTypeApp
-                    deleteCorrectionModel(model)
-                    saveSettings(
-                        appSettings.copy(
-                            downloadedCorrectionModelIds = appSettings.downloadedCorrectionModelIds - modelId,
-                            correctionModelEnabled = if (appSettings.selectedCorrectionModelId == modelId) false else appSettings.correctionModelEnabled,
-                        ),
-                    )
-                    modelDownloadStatus = getString(R.string.model_deleted_correction_template, model.name)
-                    modelDownloadProgress = null
-                },
-                onCopyHistoryEntry = { entry ->
-                    copyHistoryEntry(entry)
-                },
-                onDeleteHistoryEntry = { entryId ->
-                    historyStore.delete(entryId)
-                    historyEntries = historyStore.load()
-                },
-                onClearHistory = {
-                    historyStore.clear()
-                    historyEntries = emptyList()
-                },
-                onDeleteModel = { modelId ->
-                    // The resident recognizer (if any) may belong to the deleted
-                    // model; its files are gone, so evict it from memory.
-                    RecognizerResidency.shared.evictAll()
-                    modelCatalogState().catalog.modelById(modelId)?.let { model ->
-                        graph.modelInstaller.delete(model.toArtifactDescriptor())
-                    }
-                    modelDownloadStatus = getString(R.string.model_deleted_files_template, modelId)
-                    modelDownloadProgress = null
-                    val updated = ModelCatalogReducer.deleteModel(modelCatalogState(), modelId)
-                    saveSettings(
-                        appSettings.copy(
-                            downloadedModelIds = updated.downloadedModelIds,
-                            preparedModelIds = updated.preparedModelIds,
-                        ),
-                    )
-                },
+                        modelDownloadStatus = getString(R.string.model_deleted_correction_template, model.name)
+                        modelDownloadProgress = null
+                    },
+                    onCopyHistoryEntry = { entry ->
+                        copyHistoryEntry(entry)
+                    },
+                    onDeleteHistoryEntry = { entryId ->
+                        historyStore.delete(entryId)
+                        historyEntries = historyStore.load()
+                    },
+                    onClearHistory = {
+                        historyStore.clear()
+                        historyEntries = emptyList()
+                    },
+                    onDeleteModel = { modelId ->
+                        // The resident recognizer (if any) may belong to the deleted
+                        // model; its files are gone, so evict it from memory.
+                        RecognizerResidency.shared.evictAll()
+                        modelCatalogState().catalog.modelById(modelId)?.let { model ->
+                            graph.modelInstaller.delete(model.toArtifactDescriptor())
+                        }
+                        modelDownloadStatus = getString(R.string.model_deleted_files_template, modelId)
+                        modelDownloadProgress = null
+                        val updated = ModelCatalogReducer.deleteModel(modelCatalogState(), modelId)
+                        saveSettings(
+                            appSettings.copy(
+                                downloadedModelIds = updated.downloadedModelIds,
+                                preparedModelIds = updated.preparedModelIds,
+                            ),
+                        )
+                    },
+                ),
             )
         }
     }
@@ -238,7 +244,8 @@ class MainActivity : ComponentActivity() {
         Toast.makeText(this, getString(R.string.history_entry_copied), Toast.LENGTH_SHORT).show()
     }
 
-    private fun refreshRuntimeStatus() {        val hasMic = hasMicrophonePermission()
+    private fun refreshRuntimeStatus() {
+        val hasMic = hasMicrophonePermission()
         dictationState = dictationState.copy(hasMicrophonePermission = hasMic)
         isAccessibilityEnabled = isQuietTypeAccessibilityEnabled()
     }
