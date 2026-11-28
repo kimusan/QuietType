@@ -89,6 +89,14 @@ android {
         versionName = "0.1.0-dev"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // The llama module builds arm64-v8a only and the sherpa runtime is
+        // only ever exercised on arm64 devices; packaging the other ABIs the
+        // AAR bundles (armeabi-v7a, x86, x86_64) only bloats the APK with
+        // libraries that could never load successfully.
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
     }
 
     signingConfigs {
