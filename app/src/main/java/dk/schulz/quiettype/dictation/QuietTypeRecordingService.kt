@@ -11,7 +11,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioFormat
 import android.media.AudioRecord
-import android.media.MediaRecorder
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
@@ -100,6 +99,22 @@ class QuietTypeRecordingService : Service() {
 
         keepRecording.set(true)
         val settings = settingsStore.load()
+
+        // Open the microphone before the model loads so the first words are not
+        // lost; the early capture hands its recorder and buffered audio to the
+        // recognition loop once the recognizer is ready.
+        val earlyCapture = EarlyMicrophoneCapture()
+        val micOpenStartMs = System.nanoTime() / 1_000_000.0
+        if (!earlyCapture.start()) {
+            keepRecording.set(false)
+            publishSessionFailed("Could not open microphone for QuietType.")
+            stopSelf()
+            return
+        }
+        val micOpenMs = System.nanoTime() / 1_000_000.0 - micOpenStartMs
+        recorder = earlyCapture.requireAudioRecord()
+        publishSessionStarted(model.name)
+
         recordingThread = Thread({
             when (model.runtime.kind) {
                 ModelRuntimeKind.SherpaOnnxOfflineTransducer,
@@ -108,15 +123,20 @@ class QuietTypeRecordingService : Service() {
                     model = model,
                     settings = settings,
                     runtimeDirectory = runtimeDirectory,
+                    earlyCapture = earlyCapture,
+                    micOpenMs = micOpenMs,
                 )
                 ModelRuntimeKind.SherpaOnnxStreamingTransducer -> runOnlineStreamingLoop(
                     model = model,
                     settings = settings,
                     runtimeDirectory = runtimeDirectory,
+                    earlyCapture = earlyCapture,
+                    micOpenMs = micOpenMs,
                 )
                 else -> {
                     notifyStatus("${model.name} is not supported for dictation yet.")
                     publishSessionFailed("${model.name} is not supported for dictation yet.")
+                    earlyCapture.release()
                 }
             }
         }, "QuietTypeSherpaRecognition").apply { start() }
@@ -135,10 +155,13 @@ class QuietTypeRecordingService : Service() {
         model: VoiceModel,
         settings: AppSettings,
         runtimeDirectory: File,
+        earlyCapture: EarlyMicrophoneCapture,
+        micOpenMs: Double,
     ) {
         var recognizer: OfflineRecognizer? = null
         val metrics = DictationSessionMetrics()
         metrics.modelName = model.name
+        metrics.micOpenMs = micOpenMs
         try {
             val modelLoadStart = metrics.nowMs()
             recognizer = OfflineRecognizer(
@@ -159,9 +182,11 @@ class QuietTypeRecordingService : Service() {
             } else {
                 null
             }
-            publishSessionStarted(model.name)
+            earlyCapture.stopReader()
             val audioChunks = recordHeldAudio(
                 modelName = model.name,
+                audioRecord = earlyCapture.requireAudioRecord(),
+                bufferedChunks = earlyCapture.takeBufferedAudio(),
                 recognizer = recognizer,
                 liveCoordinator = liveCoordinator,
                 liveDecodePolicy = liveDecodePolicy,
@@ -183,6 +208,7 @@ class QuietTypeRecordingService : Service() {
             publishSessionFailed(reason)
         } finally {
             recognizer?.release()
+            earlyCapture.release()
             metrics.flush()
             broadcastProcessingState(false)
             keepRecording.set(false)
@@ -195,6 +221,8 @@ class QuietTypeRecordingService : Service() {
         model: VoiceModel,
         settings: AppSettings,
         runtimeDirectory: File,
+        earlyCapture: EarlyMicrophoneCapture,
+        micOpenMs: Double,
     ) {
         var recognizer: OnlineRecognizer? = null
         var stream: OnlineStream? = null
@@ -202,6 +230,7 @@ class QuietTypeRecordingService : Service() {
         val liveSegmenter = if (settings.liveSentenceInsertionEnabled) LiveTranscriptSegmenter() else null
         val metrics = DictationSessionMetrics()
         metrics.modelName = model.name
+        metrics.micOpenMs = micOpenMs
         try {
             val modelLoadStart = metrics.nowMs()
             recognizer = OnlineRecognizer(
@@ -213,31 +242,23 @@ class QuietTypeRecordingService : Service() {
             )
             metrics.modelLoadMs = metrics.nowMs() - modelLoadStart
             stream = recognizer.createStream()
+            earlyCapture.stopReader()
+            val audioRecord = earlyCapture.requireAudioRecord()
             val minBufferSize = AudioRecord.getMinBufferSize(
                 SherpaRuntimeConfig.SampleRateHz,
                 AudioFormat.CHANNEL_IN_MONO,
                 AudioFormat.ENCODING_PCM_16BIT,
             ).coerceAtLeast(SherpaRuntimeConfig.SampleRateHz / 5)
-            val audioRecord = AudioRecord(
-                MediaRecorder.AudioSource.VOICE_RECOGNITION,
-                SherpaRuntimeConfig.SampleRateHz,
-                AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT,
-                minBufferSize,
-            )
-            if (audioRecord.state != AudioRecord.STATE_INITIALIZED) {
-                audioRecord.release()
-                notifyStatus("Could not open microphone for QuietType.")
-                publishSessionFailed("Could not open microphone for QuietType.")
-                return
-            }
-            recorder = audioRecord
             val shortBuffer = ShortArray(minBufferSize / 2)
-            val micOpenStart = metrics.nowMs()
+
+            // Replay speech captured while the model was loading into the
+            // stream before continuing with live audio.
+            earlyCapture.takeBufferedAudio().forEach { chunk ->
+                metrics.capturedAudioMs += chunk.size * 1000.0 / SherpaRuntimeConfig.SampleRateHz
+                stream.acceptWaveform(chunk, SherpaRuntimeConfig.SampleRateHz)
+            }
             audioRecord.startRecording()
-            metrics.micOpenMs = metrics.nowMs() - micOpenStart
             notifyStatus("QuietType is dictating with ${model.name}.")
-            publishSessionStarted(model.name)
             while (keepRecording.get()) {
                 val read = audioRecord.read(shortBuffer, 0, shortBuffer.size)
                 if (read <= 0) continue
@@ -266,9 +287,7 @@ class QuietTypeRecordingService : Service() {
             notifyStatus(reason)
             publishSessionFailed(reason)
         } finally {
-            runCatching { recorder?.stop() }
-            recorder?.release()
-            recorder = null
+            earlyCapture.release()
             stream?.release()
             recognizer?.release()
             metrics.flush()
@@ -281,6 +300,8 @@ class QuietTypeRecordingService : Service() {
     @SuppressLint("MissingPermission")
     private fun recordHeldAudio(
         modelName: String,
+        audioRecord: AudioRecord,
+        bufferedChunks: List<FloatArray>,
         recognizer: OfflineRecognizer? = null,
         liveCoordinator: OfflineLiveTranscriptCoordinator? = null,
         liveDecodePolicy: OfflineLiveDecodePolicy? = null,
@@ -291,28 +312,27 @@ class QuietTypeRecordingService : Service() {
             AudioFormat.CHANNEL_IN_MONO,
             AudioFormat.ENCODING_PCM_16BIT,
         ).coerceAtLeast(SherpaRuntimeConfig.SampleRateHz / 5)
-        val audioRecord = AudioRecord(
-            MediaRecorder.AudioSource.VOICE_RECOGNITION,
-            SherpaRuntimeConfig.SampleRateHz,
-            AudioFormat.CHANNEL_IN_MONO,
-            AudioFormat.ENCODING_PCM_16BIT,
-            minBufferSize,
-        )
-        if (audioRecord.state != AudioRecord.STATE_INITIALIZED) {
-            audioRecord.release()
-            notifyStatus("Could not open microphone for QuietType.")
-            publishSessionFailed("Could not open microphone for QuietType.")
-            return emptyList()
-        }
         val chunks = mutableListOf<FloatArray>()
         var capturedSamples = 0
         val maxSamples = RecordingBufferPolicy.maxSamples()
-        recorder = audioRecord
+
+        // Seed with speech captured while the model was loading, respecting the
+        // same offline duration cap as live audio.
+        bufferedChunks.forEach { chunk ->
+            val samplesToKeep = RecordingBufferPolicy.samplesToKeep(
+                currentSamples = capturedSamples,
+                nextSamples = chunk.size,
+                maxSamples = maxSamples,
+            )
+            if (!RecordingBufferPolicy.shouldAcceptMoreSamples(capturedSamples, samplesToKeep, maxSamples)) return@forEach
+            chunks += if (samplesToKeep == chunk.size) chunk else chunk.copyOf(samplesToKeep)
+            capturedSamples += samplesToKeep
+        }
+        metrics.capturedAudioMs = capturedSamples * 1000.0 / SherpaRuntimeConfig.SampleRateHz
+
         try {
             val shortBuffer = ShortArray(minBufferSize / 2)
-            val micOpenStart = metrics.nowMs()
             audioRecord.startRecording()
-            metrics.micOpenMs = metrics.nowMs() - micOpenStart
             notifyStatus("QuietType is dictating with $modelName.")
             while (keepRecording.get()) {
                 val read = audioRecord.read(shortBuffer, 0, shortBuffer.size)
