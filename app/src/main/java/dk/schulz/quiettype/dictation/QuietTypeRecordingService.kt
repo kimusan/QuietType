@@ -318,30 +318,16 @@ class QuietTypeRecordingService : Service() {
 
     private fun broadcastFinalTranscript(transcript: String) {
         val clean = DictationTranscriptContract.cleanFinalTranscript(transcript) ?: return
-        sendTranscriptBroadcast(DictationTranscriptContract.ActionFinalTranscript, clean)
+        DictationSessionBus.publish(DictationSessionEvent.FinalTranscript(clean))
     }
 
     private fun broadcastLiveTranscript(transcript: String) {
         val clean = DictationTranscriptContract.cleanLiveTranscript(transcript) ?: return
-        sendTranscriptBroadcast(DictationTranscriptContract.ActionLiveTranscript, clean)
-    }
-
-    private fun sendTranscriptBroadcast(action: String, transcript: String) {
-        sendBroadcast(
-            Intent(action).apply {
-                setPackage(packageName)
-                putExtra(DictationTranscriptContract.ExtraTranscript, transcript)
-            },
-        )
+        DictationSessionBus.publish(DictationSessionEvent.LiveTranscript(clean))
     }
 
     private fun broadcastProcessingState(isProcessing: Boolean) {
-        sendBroadcast(
-            Intent(DictationTranscriptContract.ActionProcessingState).apply {
-                setPackage(packageName)
-                putExtra(DictationTranscriptContract.ExtraIsProcessing, isProcessing)
-            },
-        )
+        DictationSessionBus.publish(DictationSessionEvent.ProcessingStateChanged(isProcessing))
     }
 
     private fun notifyStatus(message: String) {

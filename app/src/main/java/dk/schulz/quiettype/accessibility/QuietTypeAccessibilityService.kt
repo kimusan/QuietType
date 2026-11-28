@@ -6,10 +6,6 @@ import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.content.BroadcastReceiver
-import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
@@ -35,7 +31,8 @@ import dk.schulz.quiettype.correction.CorrectionPipeline
 import dk.schulz.quiettype.correction.LlamaModelCorrectionEngine
 import dk.schulz.quiettype.dictation.DictationCommand
 import dk.schulz.quiettype.dictation.DictationInteractionController
-import dk.schulz.quiettype.dictation.DictationTranscriptContract
+import dk.schulz.quiettype.dictation.DictationSessionBus
+import dk.schulz.quiettype.dictation.DictationSessionEvent
 import dk.schulz.quiettype.dictation.QuietTypeRecordingService
 import dk.schulz.quiettype.history.DictationHistoryStore
 import dk.schulz.quiettype.settings.AppSettingsStore
@@ -59,28 +56,19 @@ class QuietTypeAccessibilityService : AccessibilityService() {
     private var isCorrectionRunning = false
     private var lastDetection: FocusedFieldDetection? = null
     private var lastFocusedSnapshot: FocusedFieldSnapshot? = null
-    private val dictationReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            when (intent?.action) {
-                DictationTranscriptContract.ActionFinalTranscript -> {
-                    isDictationProcessing = false
-                    keepActiveOverlayVisible()
-                    val transcript = DictationTranscriptContract.cleanFinalTranscript(
-                        intent.getStringExtra(DictationTranscriptContract.ExtraTranscript),
-                    ) ?: return
-                    insertTranscriptIntoFocusedField(transcript, recordHistory = true)
-                }
-                DictationTranscriptContract.ActionLiveTranscript -> {
-                    val transcript = DictationTranscriptContract.cleanLiveTranscript(
-                        intent.getStringExtra(DictationTranscriptContract.ExtraTranscript),
-                    ) ?: return
-                    insertTranscriptIntoFocusedField(transcript, recordHistory = false)
-                }
-                DictationTranscriptContract.ActionProcessingState -> {
-                    isDictationProcessing = intent.getBooleanExtra(DictationTranscriptContract.ExtraIsProcessing, false)
-                    keepActiveOverlayVisible()
-                }
+    private val sessionEventListener: (DictationSessionEvent) -> Unit = { event ->
+        when (event) {
+            is DictationSessionEvent.ProcessingStateChanged -> {
+                isDictationProcessing = event.isProcessing
+                keepActiveOverlayVisible()
             }
+            is DictationSessionEvent.FinalTranscript -> {
+                isDictationProcessing = false
+                keepActiveOverlayVisible()
+                insertTranscriptIntoFocusedField(event.transcript, recordHistory = true)
+            }
+            is DictationSessionEvent.LiveTranscript ->
+                insertTranscriptIntoFocusedField(event.transcript, recordHistory = false)
         }
     }
 
@@ -89,16 +77,7 @@ class QuietTypeAccessibilityService : AccessibilityService() {
         settingsStore = AppSettingsStore(this)
         historyStore = DictationHistoryStore(this)
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
-        ContextCompat.registerReceiver(
-            this,
-            dictationReceiver,
-            IntentFilter().apply {
-                addAction(DictationTranscriptContract.ActionFinalTranscript)
-                addAction(DictationTranscriptContract.ActionLiveTranscript)
-                addAction(DictationTranscriptContract.ActionProcessingState)
-            },
-            ContextCompat.RECEIVER_NOT_EXPORTED,
-        )
+        DictationSessionBus.addListener(sessionEventListener)
     }
 
     override fun onServiceConnected() {
@@ -155,7 +134,7 @@ class QuietTypeAccessibilityService : AccessibilityService() {
         hideOverlay()
         stopDictationRecording()
         runCatching { correctionPipeline.close() }
-        runCatching { unregisterReceiver(dictationReceiver) }
+        DictationSessionBus.removeListener(sessionEventListener)
         cancelServiceReadyNotification()
         super.onDestroy()
     }

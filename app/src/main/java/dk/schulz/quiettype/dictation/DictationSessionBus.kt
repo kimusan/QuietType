@@ -1,0 +1,44 @@
+package dk.schulz.quiettype.dictation
+
+import android.os.Handler
+import android.os.Looper
+import java.util.concurrent.CopyOnWriteArrayList
+
+/**
+ * In-process channel for dictation transcript events.
+ *
+ * The recording service is the only publisher; the accessibility service and the
+ * in-app UI subscribe. This replaces the previous implicit-broadcast transport,
+ * which any installed app could spoof on Android 8-12 where the platform does
+ * not enforce RECEIVER_NOT_EXPORTED (minSdk is 26).
+ *
+ * Events are delivered to listeners on the main thread, in publication order.
+ */
+object DictationSessionBus {
+    private val listeners = CopyOnWriteArrayList<(DictationSessionEvent) -> Unit>()
+    private var mainHandler: Handler? = null
+
+    fun addListener(listener: (DictationSessionEvent) -> Unit) {
+        listeners.add(listener)
+    }
+
+    fun removeListener(listener: (DictationSessionEvent) -> Unit) {
+        listeners.remove(listener)
+    }
+
+    fun publish(event: DictationSessionEvent) {
+        handler().post {
+            listeners.forEach { listener ->
+                listener(event)
+            }
+        }
+    }
+
+    private fun handler(): Handler = mainHandler ?: Handler(Looper.getMainLooper()).also { mainHandler = it }
+}
+
+sealed interface DictationSessionEvent {
+    data class FinalTranscript(val transcript: String) : DictationSessionEvent
+    data class LiveTranscript(val transcript: String) : DictationSessionEvent
+    data class ProcessingStateChanged(val isProcessing: Boolean) : DictationSessionEvent
+}
