@@ -29,7 +29,13 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 class QuietTypeRecordingService : Service() {
     private val keepRecording = AtomicBoolean(false)
+
+    // Written on the recognition worker thread and read from the main thread when
+    // a stop intent arrives; volatile guarantees the stop path sees current values.
+    @Volatile
     private var recorder: AudioRecord? = null
+
+    @Volatile
     private var recordingThread: Thread? = null
     private lateinit var settingsStore: AppSettingsStore
 

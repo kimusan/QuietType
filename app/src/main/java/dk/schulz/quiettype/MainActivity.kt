@@ -206,7 +206,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun stopRecordingShell() {
-        stopService(QuietTypeRecordingService.stopIntent(this))
+        // Deliver the stop intent to onStartCommand so the service can finish its
+        // final decode before stopping itself; stopService() would destroy it
+        // mid-decode instead.
+        runCatching { startService(QuietTypeRecordingService.stopIntent(this)) }
         dictationState = DictationSessionReducer.stopRecording(dictationState)
     }
 

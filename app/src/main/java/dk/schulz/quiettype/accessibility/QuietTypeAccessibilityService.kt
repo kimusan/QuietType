@@ -507,7 +507,11 @@ class QuietTypeAccessibilityService : AccessibilityService() {
 
     private fun stopDictationRecording() {
         val wasRecording = isDictationRecording
-        stopService(QuietTypeRecordingService.stopIntent(this))
+        // stopService() would destroy the service outright and never deliver the
+        // ActionStop intent to onStartCommand; starting the stop intent lets the
+        // service signal its worker and stay alive until the final transcript is
+        // decoded and broadcast.
+        runCatching { startService(QuietTypeRecordingService.stopIntent(this)) }
         isDictationRecording = false
         isDictationProcessing = QuietTypeAccessibilityPresentation.stateAfterStopRequested(wasRecording) == OverlayDictationState.Processing
         keepActiveOverlayVisible()
