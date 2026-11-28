@@ -8,7 +8,7 @@
 > that a fresh AI (or human) can take over with zero context.
 
 **Created:** 2026-11-27
-**Last updated:** 2026-11-28 (Phase 0 complete: `3bbd864`…`ed07030`; P1.1 `8c2e221`, P1.2 `00f48ef`, P1.3 `57183b9`, P1.4 `0011a25`+`30ff321`, P1.5 `a0deef2`; P2.0 `3eb0f5c`; P1.6 remains blocked — no device on this host)
+**Last updated:** 2026-11-28 (Phase 0 complete: `3bbd864`…`ed07030`; P1.1 `8c2e221`, P1.2 `00f48ef`, P1.3 `57183b9`, P1.4 `0011a25`+`30ff321`, P1.5 `a0deef2`; P2.0 `3eb0f5c`, P4.1 `dce37ea`, P4.4 `a5444a1`; P1.6 remains blocked — no device on this host)
 **Review report feeding this plan:** `docs/REVIEW-2026-11-27.md` (five-track audit: architecture, performance, UX, models, privacy/security)
 **Baseline commit:** `ee8a09e` — the original audit's file:line references were verified against this commit.
 
@@ -207,10 +207,11 @@ Phases are ordered by priority; within a phase, items are ordered by dependency/
 
 ### Phase 4 — Code & repo health (interleave with anything)
 
-**P4.1 — Move the 57 MB sherpa AAR out of git** — `todo`
+**P4.1 — Move the 57 MB sherpa AAR out of git** — `done` (`dce37ea`, 2026-11-28)
 - **Problem:** `app/libs/sherpa-onnx-1.13.3.aar` (57 MB) is git-tracked; every runtime upgrade permanently bloats history. No checksum recorded anywhere (security-relevant binary — mic + all audio flow through it).
 - **Change:** Gradle download task fetching the pinned release AAR with SHA-256 verification (matching the project's own download policy); record checksum in `THIRD_PARTY_NOTICES.md`; stop committing the AAR (history rewrite is a separate owner decision — at minimum stop growing it; coordinate with P2.5).
 - **Risk:** low. **Note:** git history rewrite decision → owner.
+- **Implementation notes:** New `downloadSherpaAar` task in `app/build.gradle.kts`: downloads `v1.13.3/sherpa-onnx-1.13.3.aar` from the pinned GitHub release URL to a temp file, verifies SHA-256 (`243ad797…`, confirmed identical to the upstream release-asset digest via the GitHub API and to the previously committed copy), and atomically renames on success; a present-and-verified file short-circuits (task goes UP-TO-DATE). The AAR dependency is `files(...).builtBy(downloadSherpaAar)`, so compile/lint/unit tests order the download automatically — no preBuild hook. `app/libs/*.aar` git-ignored; the committed copy removed with `git rm --cached` (the 57 MB remains in *history* — §5 Q2 still open). Checksum + pinned URL recorded in `THIRD_PARTY_NOTICES.md`. End-to-end verified on this host: AAR moved away → task downloaded + verified → full gate green. Note: a fresh clone now needs GitHub access (or a manually placed, checksum-matching `app/libs/sherpa-onnx-1.13.3.aar`) for the first build.
 
 **P4.2 — Split `ui/QuietTypeApp.kt` (1,439 lines) + extract OverlayViewController** — `todo`
 - Five screens + nav + helpers in one file; `QuietTypeHomeScreen` takes 24 parameters; `QuietTypeAccessibilityService.kt` (702 lines) builds overlay views inline with `getChildAt(n)` magic indices (`:256,260`). Split into `ui/screens/…`, introduce `UiState`/events; extract `OverlayViewController` holding direct view refs.
@@ -221,8 +222,9 @@ Phases are ordered by priority; within a phase, items are ordered by dependency/
 - **Change:** lifecycle/service-scoped `CoroutineScope(Dispatchers.IO)` + `SupervisorJob`; one cancellable `ModelDownloadCoordinator`; tiny manual `AppGraph` (catalog, stores, installer, pipeline) constructed once; `ArtifactDescriptor` to kill the lying adapter; single `AppSettingsKeys` (fold into P1.5c settings cache).
 - **Risk:** medium.
 
-**P4.4 — Build hygiene** — `todo`
+**P4.4 — Build hygiene** — `done` (`a5444a1`, 2026-11-28)
 - Add `abiFilters arm64-v8a` (or splits) to the app module; populate `proguard-rules.pro` (verify JNI names survive R8); add lint config (ktlint/detekt optional).
+- **Implementation notes:** `abiFilters arm64-v8a` in the app module's `defaultConfig.ndk` — both APKs now package only arm64 (the AAR's armeabi-v7a/x86/x86_64 libs can never load alongside the arm64-only llama module). `proguard-rules.pro` keeps `com.k2fsa.sherpa.onnx.**` and `dk.schulz.quiettype.llama.**` for their JNI runtimes; **verified in the release `mapping.txt`**: all 123 sherpa classes and the bridge map to themselves. `assembleRelease` (unsigned, minified) now succeeds — debug 54 MB / release 42 MB. ktlint/detekt deliberately skipped (optional per item; `lintDebug` already gates). **Still to verify on device:** the *release* build actually completes a dictation (R8 mapping proves names survive, not that runtime lookups succeed) — added to §8.
 
 **P4.5 — CI** — `todo`
 - GitHub Actions: `./gradlew testDebugUnitTest lintDebug assembleDebug` + the AAR checksum check from P4.1. Keep it dependency-light (SDK setup is the only hassle).
@@ -274,6 +276,7 @@ Phases are ordered by priority; within a phase, items are ordered by dependency/
 
 ## 7. Plan changelog
 
+- **2026-11-28 (evening, cont. 6)** — P4.1 done (`dce37ea`): 57 MB sherpa AAR untracked, replaced by the SHA-256-verifying `downloadSherpaAar` Gradle task (checksum matches upstream release digest; end-to-end download tested on this host; checksum recorded in THIRD_PARTY_NOTICES.md). P4.4 done (`a5444a1`): `abiFilters arm64-v8a` (APKs now arm64-only), proguard keep rules for both JNI surfaces, release build verified green with all classes mapping to themselves. History rewrite remains owner decision (§5 Q2); fresh clones now need GitHub access on first build. Full gate + assembleRelease green.
 - **2026-11-28 (evening, cont. 5)** — P2.0 done (`3eb0f5c`): benchmark harness for the owner device session — `docs/BENCHMARKS.md` procedure + results template, `SessionMetricsHistory` debug ring (4 tests) with a debug Settings card (Refresh/Copy/Clear, no adb needed), and `pss=` RAM sampling in session summaries (debug builds only). Measurements themselves remain owner-executed (§8 item 6). Full gate green.
 
 - **2026-11-28 (evening, cont. 4)** — Device constraint recorded (owner-confirmed): no Android device can be attached to the dev host (corporate restrictions). P1.6 → `blocked` (owner-executed on a separate device). New §8 consolidates all scattered "verify on device" notes (P1.2–P1.5, P1.6 prep, P2.x benchmarks) into one owner-executed checklist. P4.6 deletion list corrected: `clean*` functions no longer duplicates (since `30ff321`), `OfflineLiveTranscriptCoordinator` already deleted (`0011a25`).
@@ -296,4 +299,5 @@ The dev host cannot attach an Android device (corporate restrictions, §1). Ever
 3. **Live-insert formatting (P1.4, `30ff321`)** — Dictate with short pauses into a real field (e.g. a notes app): each pause produces a real line break (no lost words, no stray space before the newline), and all-caps ASR output comes out sentence-capitalized (first word, after `.`, after each line break). Text appears while speaking (default is now ON).
 4. **Insertion-path jank (P1.5, `a0deef2`)** — Live dictation into a long multi-hundred-line field: no visible flicker/jank in the target app from the 400 ms whole-field rewrites, and no toast storm (success toast only fires on the final insert).
 5. **P1.6 prep (item blocked here)** — Reproduce the streaming-teardown native abort (start a streaming session, stop quickly, repeat); note the exact sequence. With a debug build, raise offline decode threads 2→4 (`SherpaRuntimeConfig`) and compare `liveRtf`/`finalRtf` in the summary across 10/30/60 s dictations; watch thermals.
-6. **Benchmarks (P2.0, `3eb0f5c`)** — Follow `docs/BENCHMARKS.md` (harness is built): per model, cold-load session after force-stop, then 10/30/60 s runs recording `firstText`/`liveRtf`/`finalRtf`/`dropped`/`pss` from the Settings → Session metrics card (Copy button; no adb needed). Paste raw lines and fill the results table in `docs/BENCHMARKS.md`. All Phase 2 model decisions cite those numbers.
+6. **Release-build smoke (P4.4)** — Sideload `app-release-unsigned.apk` (42 MB, R8-minified) and run one full dictation per runtime (offline + streaming): the keep rules preserve JNI class names, but only a real run proves the native lookups succeed.
+7. **Benchmarks (P2.0, `3eb0f5c`)** — Follow `docs/BENCHMARKS.md` (harness is built): per model, cold-load session after force-stop, then 10/30/60 s runs recording `firstText`/`liveRtf`/`finalRtf`/`dropped`/`pss` from the Settings → Session metrics card (Copy button; no adb needed). Paste raw lines and fill the results table in `docs/BENCHMARKS.md`. All Phase 2 model decisions cite those numbers.
