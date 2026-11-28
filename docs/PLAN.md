@@ -1,0 +1,259 @@
+# QuietType — Living Implementation Plan
+
+> **This document is the single source of truth for ongoing work.**
+> It must be updated **every time** work on the repo changes the state of any item:
+> after starting an item set its status to `in-progress`; after finishing set `done`
+> (with commit hash + date); if an item is dropped or changed, log it in the
+> Decision Log. Never let this file drift from reality — its entire purpose is
+> that a fresh AI (or human) can take over with zero context.
+
+**Created:** 2026-11-27
+**Last updated:** 2026-11-27 (initial version — nothing implemented yet)
+**Review report feeding this plan:** `docs/REVIEW-2026-11-27.md` (five-track audit: architecture, performance, UX, models, privacy/security)
+**Baseline commit:** `ee8a09e` — all file:line references below were verified against this commit.
+
+---
+
+## 1. How to take over (READ THIS FIRST)
+
+1. Read this file top to bottom, then `docs/REVIEW-2026-11-27.md` for the full evidence behind each item.
+2. Verify the baseline: `git log --oneline -5` — if HEAD has moved past the commits recorded here, re-read the "Last updated" entries and diff what changed since.
+3. Build and test before touching anything: `./gradlew testDebugUnitTest lintDebug assembleDebug`.
+4. Pick the first non-`done` item in the highest-priority phase that is not blocked (see §3 order and each item's *Depends on*).
+5. **After every work session, update this file** (statuses, findings, new gotchas, Decision Log) and commit it together with the code change — a plan that lags the code is worse than no plan.
+
+### Environment notes (verified 2026-11-27)
+- Linux host, project at `/home/kschulz/repo/github/QuietType`. JDK 17+, Android SDK platform 37.
+- Web research quirks on this host: `webfetch` tool works for huggingface.co; direct `curl` to github.com is blocked by the Zscaler proxy, but the GitHub REST API (`api.github.com`) works via `curl`.
+- Build stack is current as of Nov 2026: AGP 9.2.1, Kotlin 2.4.0, Compose BOM 2026.06.00, minSdk 26, targetSdk 37, arm64 via llama module only (app module has **no** abiFilters yet — see item P4.4).
+- No CI exists yet (item P4.5).
+
+### Project constraints (do not violate)
+- **Privacy-first, on-device**: no telemetry, no analytics SDKs, no crash reporters, no logging of transcripts/audio ever. All ASR and correction stays local.
+- Network access is limited to explicit user-initiated model downloads over HTTPS with SHA-256 verification (see `ModelArtifactInstaller.kt`).
+- Keep the sherpa-onnx runtime pinned (currently v1.13.3 AAR, committed at `app/libs/sherpa-onnx-1.13.3.aar`) until item P2.5 deliberately upgrades it.
+- Danish + English are the primary languages; owner is Danish.
+- Test discipline: `./gradlew testDebugUnitTest` must stay green; add tests for new pure logic (the existing suite is JVM-only, JUnit 4, no mocking framework, no Robolectric yet — item P4.6).
+
+---
+
+## 2. Status legend
+
+| Status | Meaning |
+|---|---|
+| `todo` | Not started |
+| `in-progress` | Someone is working on it — check the Decision Log for who/what |
+| `blocked` | Waiting on a dependency listed on the item |
+| `done` | Complete — commit hash recorded |
+| `won't-do` | Deliberately dropped — reason in Decision Log |
+
+---
+
+## 3. Work items
+
+Phases are ordered by priority; within a phase, items are ordered by dependency/impact. Phase 4 items may be interleaved with any other work.
+
+### Phase 0 — Correctness, security & measurement (do first; days of work)
+
+**P0.1 — Fix the stop path** — `todo`
+- **Problem:** Both callers stop the recording service with `stopService(intent)` (`QuietTypeAccessibilityService.kt:510`, `MainActivity.kt:209`), which never delivers the `ActionStop` intent to `onStartCommand`. The entire graceful-stop machinery (`QuietTypeRecordingService.kt:42-49`, `RecordingSessionLifecycle.kt`) is dead code in production. Every stop is a hard `onDestroy` with `recordingThread.join(3_000)` (`QuietTypeRecordingService.kt:293`) — a final decode longer than 3 s either gets killed or the thread outlives the service and broadcasts into a destroyed context.
+- **Change:** Use `startService(...)`/`ContextCompat.startForegroundService(...)` with `QuietTypeRecordingService.stopIntent(this)` from both callers so `ActionStop` is delivered; the worker then calls `stopSelf()` after broadcasting the final transcript. Remove or repurpose the join-teardown.
+- **Acceptance:** Stopping a long dictation still produces the final transcript broadcast; `RecordingSessionLifecycle` logic actually executes; unit test covering stop-intent handling exists (may require extracting the decision logic).
+- **Depends on:** none. **Risk:** low.
+
+**P0.2 — Replace transcript broadcasts with in-process events** — `todo`
+- **Problem:** Transcripts travel via implicit action + `setPackage()` broadcast (`QuietTypeRecordingService.kt:323-330`) to a receiver registered with `ContextCompat.RECEIVER_NOT_EXPORTED` (`QuietTypeAccessibilityService.kt:92-101`). On Android 8–12 (minSdk is 26) the platform ignores the NOT_EXPORTED flag, so any installed app can spoof a transcript broadcast and get arbitrary text inserted into the victim's focused field. Also: broadcasts are the "stringly-typed" seam behind the three-sources-of-truth state problem.
+- **Change:** Replace with an explicit in-process listener (e.g., a process-scoped `DictationSessionBus` singleton holding a `StateFlow`/listener list that the recording service publishes to and the accessibility service + UI subscribe to). Interim hardening if the full refactor is deferred: explicit `Intent.setClass(...)` + a signature permission on the receiver.
+- **Acceptance:** No implicit broadcast carries transcripts; spoofing from another app is impossible on API 26+; `DictationTranscriptContract` actions are gone or explicitly-delivered only.
+- **Depends on:** none (but design the event types together with P0.3). **Risk:** low-medium (touches both services).
+
+**P0.3 — Single session-state owner** — `todo`
+- **Problem:** Three unsynchronized "is recording" truths: `MainActivity.dictationState.isRecording` (local-only, fed by a **fake stub transcript** `"QuietType dictation test"` from `DictationSessionReducer`, `DictationSession.kt:27-49`), `QuietTypeAccessibilityService.isDictationRecording` (optimistically `true` at `startDictationRecording`, `:486-506` — stays `true` forever if the service instantly `stopSelf()`s due to missing model), `QuietTypeRecordingService.keepRecording` (atomic).
+- **Change:** Recording service becomes the single owner; it emits lifecycle events `STARTED / FAILED(reason) / PROCESSING / FINISHED(transcript)` over the bus from P0.2. Accessibility service and MainActivity observe. Overlay shows a real error state (not stuck "● Listening") on `FAILED`. Delete the `DictationSessionReducer` stub and wire the in-app test field to real events.
+- **Acceptance:** With no prepared model, tapping the mic shows an error and returns the overlay to idle; the in-app "latest dictation output" shows real transcripts; only the recording service decides state.
+- **Depends on:** P0.2. **Risk:** medium (UI rewiring).
+
+**P0.4 — Latency instrumentation** — `todo`
+- **Problem:** Zero measurement exists. Every perf constant (2 s decode cadence `QuietTypeRecordingService.kt:120-121`, 60 s cap `RecordingBufferPolicy.kt:4`, 2-thread cap `SherpaRuntimeConfig.kt:38`) is an unmeasured guess. No `Trace` tags, no timing logs.
+- **Change:** Add a tiny `SessionMetrics` helper (debug-build-only logging; **never log transcript content**, only timings/counts): model-load ms, mic-open ms, first-decode-first-token ms, decode-duration vs audio-duration (RTF) per decode, insert ms, per session. Optionally `Trace.beginSection` around the hot stages.
+- **Acceptance:** A debug build dictation prints one structured timing line per session; timings survive into a benchmark notes file (see P2.0).
+- **Depends on:** none. **Risk:** trivial.
+
+**P0.5 — Fix worker-thread `!!` NPE** — `todo`
+- **Problem:** `QuietTypeRecordingService.kt:158` does `modelById(settingsStore.load().selectedModelId)!!` on the worker thread; if the selected model changed between the precheck (`:73`) and here, it throws NPE with a cryptic error instead of the graceful path used at `:108`.
+- **Change:** Load settings/model once in `startRecognitionSession` and pass them into the loop functions.
+- **Acceptance:** Changing the selected model mid-start never crashes; graceful error instead.
+- **Depends on:** none. **Risk:** trivial.
+
+### Phase 1 — Perceived latency (1–2 weeks; the "make it fast" core)
+
+**P1.1 — Open the mic before the model loads (ring-buffer replay)** — `todo`
+- **Problem:** Recognizer construction (`:109-116` offline, `:155-161` streaming) happens *before* `AudioRecord` opens (`:168`, `:231-249`), so all speech during model load (est. 0.5–3 s for the ~465 MB int8 model — verify with P0.4) is silently lost. This is the single biggest perceived-latency defect.
+- **Change:** In `onStartCommand`, immediately open `AudioRecord` and start a reader thread filling a ring buffer (sized ≥ 5 s). Once the recognizer is constructed, replay buffered PCM into it, then continue live. Watch the `RECORD_AUDIO` permission gate and foreground-service start order (notification must be posted within the ANR window).
+- **Acceptance:** Words spoken immediately at tap time appear in the transcript; P0.4 metrics show mic-open → model-ready gap covered.
+- **Depends on:** P0.4 (to verify). **Risk:** low-medium (buffer management; ordering vs foreground-service requirements).
+
+**P1.2 — Model residency with idle eviction** — `todo`
+- **Problem:** The recognizer is constructed per dictation and released in `finally` (`:140`, `:211-212`); zero residency. The process stays warm (a11y service) but the model is re-mmapped every time.
+- **Change:** Process-scoped recognizer holder (e.g., owned by the application/a singleton created by the recording service). Keep the recognizer alive across dictations; evict after N idle minutes (start with 5) and on memory pressure (`onTrimMemory`); release on model switch/delete. Sizeable RAM (~0.5 GB for Parakeet-class int8) — must be measured on a real device (P0.4) and the eviction delay tuned.
+- **Acceptance:** Second consecutive dictation starts with ~0 ms model-load in metrics; idle eviction frees memory (verify via dumpsys meminfo).
+- **Depends on:** P0.4, P1.1 (ordering). **Risk:** medium (RAM on low-end devices; native release semantics).
+
+**P1.3 — Split audio-read and decode threads** — `todo`
+- **Problem:** One thread (`QuietTypeSherpaRecognition`, `:86-100`) runs the AudioRecord read loop *and* offline decodes. The ring buffer holds only ~100–200 ms (`minBufferSize` coerced to ≥3200 bytes, `:163-167, 226-230`), so any decode slower than that silently drops mic audio. Structural backpressure flaw.
+- **Change:** Reader thread → bounded `BlockingQueue`/channel → decoder thread(s). Drop-oldest policy on overflow with a counter in metrics. Set `Process.setThreadPriority(THREAD_PRIORITY_URGENT_AUDIO)` on the reader. Consider a partial wakelock for long dictations.
+- **Acceptance:** Zero dropped-frame counters during a 60 s live dictation on a mid-range device; decode duration no longer bounded by audio integrity.
+- **Depends on:** P1.1 (reader restructure). **Risk:** medium (introduces concurrency into a single-threaded design; needs careful cancellation).
+
+**P1.4 — Incremental offline live decode; then default live insertion ON** — `todo`
+- **Problem:** Every 2 s the live path re-decodes the **entire** accumulated buffer into a fresh `OfflineStream` (`:266-275`, `:299-311`) — O(T²) total; at the 60 s cap that's ~30 full re-decodes. Then the final decode re-decodes everything once more (`:134`). And with `liveSentenceInsertionEnabled = false` (default, `AppSettings.kt:64`), *nothing* appears until that final full decode.
+- **Change:** (a) For partials, decode only audio since the last committed segment (Parakeet TDT is chunk-friendly) or a sliding window (last 8–10 s); keep one full decode for the final pass only, or reuse the last full decode + tail delta. (b) Validate stitching with `LiveTranscriptSegmenter`/`OfflineLiveTranscriptCoordinator` tests (no double-commit, no lost words at boundaries). (c) Flip `liveSentenceInsertionEnabled` default to `true` once (a)/(b) hold on device.
+- **Acceptance:** Decode work per interval is O(new audio); unit tests cover segment stitching; default UX shows text while speaking; final wait is short (tail only).
+- **Depends on:** P1.3 (decode off the read thread), P0.4 (tuning). **Risk:** medium (segment-boundary text quality; needs device validation).
+
+**P1.5 — Fix the insertion path (toasts, throttle, settings cache, delta insert)** — `todo`
+- **Problem:** Every insertion (including each live segment) does: synchronous `findFocus` Binder call, reads the whole field text, whole-field `ACTION_SET_TEXT` + `ACTION_SET_SELECTION`, and fires a success Toast (`QuietTypeAccessibilityService.kt:403-457`, Toast at `:450`). Whole-field rewrites re-enter `onAccessibilityEvent` → full `settingsStore.load()` SharedPreferences decode on **every** event (`:131-134`; 19-key decode in `AppSettingsStore.kt:14-35`). No debounce anywhere.
+- **Change:** (a) Remove per-segment success toasts (errors only, plus final-insert confirmation). (b) Coalesce live segments (≥250–500 ms or on segment completion). (c) Cache `AppSettings` in memory, invalidate on save (one store change; also fixes key duplication — see P4.2). (d) Move from whole-field rewrite toward delta insertion; keep whole-field as fallback. Verify no `TYPE_VIEW_TEXT_CHANGED` feedback loop remains.
+- **Acceptance:** No toast storm during live dictation; no SharedPreferences reads per a11y event; long-field live insertion doesn't flicker/jank the target app.
+- **Depends on:** P0.3 (state events) helps but not strictly required; can start with (a)–(c). **Risk:** low for (a)–(c), medium for (d).
+
+**P1.6 — Thread count, priority, and streaming-path completion** — `todo`
+- **Problem:** Offline decode capped at 2 threads (`SherpaRuntimeConfig.kt:38`) for a 0.6B model. Streaming path: `enableEndpoint = true` configured (`:136`) but `isEndpoint` never checked (state grows unboundedly); final streaming decode deliberately skipped due to a native abort during teardown (`:198-204`), so utterance tails can be missing.
+- **Change:** Raise offline threads (start with 4, guided by P0.4 RTF measurements; mind thermals). Implement endpoint handling (on `isEndpoint` → commit segment, reset stream). Root-cause the sherpa teardown abort (repro case, sherpa-onnx issue if needed) and restore the final decode.
+- **Acceptance:** RTF improves measurably; long streaming sessions don't degrade; streaming final transcripts include the utterance tail.
+- **Depends on:** P0.4. **Risk:** medium (native crash investigation).
+
+### Phase 2 — Model upgrades (benchmark-driven; overlap with Phase 1)
+
+**P2.0 — On-device benchmark harness/notes** — `todo`
+- **Change:** A short documented procedure (plus optional scripted build variant) to record, per model: load time, RTF at 10/30/60 s, first-token latency, RAM. Results appended to `docs/BENCHMARKS.md` (create it). **All model-swap decisions below cite this file, not desktop WER tables.**
+- **Depends on:** P0.4. **Risk:** none.
+
+**P2.1 — Default → Parakeet Ultra int8; add ekko-v1-tiny; demote Whisper tiny/base** — `todo`
+- **Evidence (from `docs/REVIEW-2026-11-27.md` §2.5):** Current default Parakeet TDT v3 int8 = 30.44 mean WER on the RyeAI Danish leaderboard (updated 2026-11-26). Parakeet Ultra int8 (moondream/parakeet-ultra, CC-BY-4.0, 487 MB, pack already published on the sherpa-onnx asr-models release) = drop-in for the existing `OfflineTransducer` runtime, better Danish (FLEURS-da 14.31 vs 18.22), **native punctuation/casing**. ekko-v1-tiny (RyeAI, 129 MB int8 pack) = mean WER 12.14, far better than today's default at ~¼ size; lowercase-only output (pairs with existing correction pass or ekko-pnc). Whisper tiny/base = 96.57/132.57 mean WER on Danish — **unusable**.
+- **Change:** Add Parakeet Ultra int8 as the multilingual default (verify URL + SHA-256 from the release); add ekko-v1-tiny as the compact profile default; remove or clearly demote Whisper tiny/base so a Danish-first user cannot reach them as a serious option. All entries get exact sizes and licenses surfaced (see P3.2).
+- **Acceptance:** New default downloads, prepares, and dictates DA+EN; benchmarks recorded in `docs/BENCHMARKS.md`; Whisper no longer reachable from the Danish profile.
+- **Depends on:** P2.0. **Risk:** medium (on-device RTF for Ultra unknown — benchmark before flipping default).
+
+**P2.2 — Add silero-vad for endpointing/silence auto-stop** — `todo`
+- **Problem:** No VAD exists anywhere (grep: zero hits). Toggle mode records up to 60 s of ambient room audio — a privacy issue — and there is no silence auto-stop.
+- **Change:** Integrate silero-vad (v6, ~2 MB ONNX, available in the sherpa-onnx asr-models release; sherpa-onnx has a VAD API) to detect end-of-speech: auto-stop toggle-mode dictation after configurable silence, and optionally gate chunk boundaries in the offline live path.
+- **Acceptance:** Toggle dictation stops itself after silence; no 60 s ambient recordings; setting exposed in Settings.
+- **Depends on:** none technically; best after P1.3. **Risk:** medium (new native API usage).
+
+**P2.3 — Evaluate edda-v0.2 (Danish-first profile) via whisper.cpp** — `todo` (bigger bet — decision point)
+- **Evidence:** edda-v0.2 (alexandra-ai, Apache-2.0, 0.8B) = 8.58 mean WER Danish — best-in-class — but Danish-only, 30 s windows, and requires shipping a whisper.cpp runtime (upstream v1.9.6) that the app doesn't have.
+- **Change (evaluation only first):** Prototype a whisper.cpp runtime module (mirroring the llama-android JNI module pattern) and benchmark edda-v0.2 on a real device. Decide on a "Danish-first" profile only if phone RTF is acceptable.
+- **Depends on:** P2.0. **Risk:** high effort; unknown phone viability. **Owner decision required before major investment.**
+
+**P2.4 — Correction model: keep SmolLM2-360M Q4_K_M; re-scope Fix** — `todo`
+- **Evidence:** Parakeet Ultra emits punctuation/casing natively, making the LLM correction pass mostly redundant for that model. Qwen3-0.6B (thinking modes make 96-token budget awkward) and Gemma 3 270M (gated terms fail the license gate) are not clearly better.
+- **Change:** Keep SmolLM2 for lowercase-output models (ekko). Consider RyeAI/ekko-pnc (tiny punctuation/casing model) as a cheaper alternative for ekko. Revisit after P2.1 device benchmarks.
+- **Depends on:** P2.1. **Risk:** low.
+
+**P2.5 — sherpa-onnx v1.13.3 → v2.x upgrade + QNN/HTP evaluation** — `todo`
+- **Evidence:** Upstream is v2.0.3 (2026-11-22); v2.0.x added QNN HTP (Qualcomm NPU) support — the path to big-model latency on Snapdragon without more CPU threads.
+- **Change:** Upgrade the AAR (coordinate with P4.1 so the new AAR is not re-committed to git), run the test suite + device smoke test, then evaluate QNN/HTP on a Snapdragon device.
+- **Depends on:** P4.1 (ideally), P2.0. **Risk:** medium-high (major-version native runtime).
+
+### Phase 3 — UX completeness (weeks; mostly independent)
+
+**P3.1 — Never lose a transcript (clipboard fallback + verification)** — `todo`
+- **Problem:** Any insertion failure (focus lost during multi-second final decode, webviews, custom editors, split-screen wrong-window) silently discards the transcript (`QuietTypeAccessibilityService.kt:405-408, 452`). No clipboard fallback exists anywhere.
+- **Change:** On insertion failure offer clipboard copy ("Couldn't insert — copy instead?"); after `ACTION_SET_TEXT`, read back and verify, retry once, then clipboard. Keep sensitive-field blocking intact.
+- **Acceptance:** No reachable path silently destroys a transcript.
+- **Depends on:** none. **Risk:** low.
+
+**P3.2 — Download ergonomics** — `todo`
+- **Problem:** Onboarding hard-blocks "Finish setup" on a 465 MB download (no later/cancel; `OnboardingFlow.kt:87-91`, copy even contradicts the real default); switching a language profile silently auto-starts a 100–465 MB fetch (`MainActivity.kt:111-119`); no metered check, no cancel/resume; archives are kept after extraction (~930 MB total for Parakeet while UI claims ~465 MB, `ModelArtifactInstaller.kt:127-146`); model licenses are never shown despite PRIVACY.md:32 requiring it.
+- **Change:** Confirmation dialog (size + license + host) for all downloads including auto-starts; metered-network check; cancel; resume or restart-with-cleanup; delete archive after successful extraction + show real per-model/total storage; "set up later" onboarding path defaulting to the small model (ekko, after P2.1); show license + licenseUrl on every model card.
+- **Acceptance:** No download starts without explicit size-aware confirmation; storage numbers are truthful; onboarding can finish without a large download.
+- **Depends on:** P2.1 (for the small default). **Risk:** low-medium.
+
+**P3.3 — Non-destructive Fix** — `todo`
+- **Problem:** With no selection, Fix corrects the **whole field** and the deterministic fallback applies `sentenceCase` (lowercases everything, re-capitalizes first letter — "Kim Schulz" → "Kim schulz", `TextCorrectionDraft.kt:68-73`, `QuickCorrectionPolicy.kt:41-44`). Fix is hidden until a correction model is selected (defaults off; no explanation). Fix and live insertion can both `ACTION_SET_TEXT` concurrently (`isCorrectionRunning` only changes a label).
+- **Change:** Fix defaults to the last dictated segment (or selection) only; never `sentenceCase` user-written text; show Fix always (deterministic mode) with honest copy; mutually exclude Fix vs live insertion.
+- **Acceptance:** Fix on a field with names/acronyms preserves them; Fix visible on fresh install.
+- **Depends on:** none. **Risk:** low.
+
+**P3.4 — Feedback fidelity** — `todo`
+- **Problem:** "Processing"/"Fixing" use the same color as idle (`QuietTypeAccessibilityService.kt:610-615`); no haptics anywhere; sensitive-field substring matching has false positives ("pin" matches "shipping"/"spinner"/"opinion", `FocusedFieldSensitivity.kt:37-38`) and the mic then silently vanishes (`hideReason` never surfaced, `FocusedFieldDetector.kt:116-117`); `POST_NOTIFICATIONS` never requested at runtime; recording notification has no Stop action; sensitive terms are English-only.
+- **Change:** Distinct colors for Processing/Fixing; haptics on record start/stop/failure (docs already promise it); word-boundary sensitive matching + surface hide-reason; Danish sensitive terms; request POST_NOTIFICATIONS in onboarding; add Stop action to the recording notification.
+- **Acceptance:** States distinguishable at a glance and for color-blind users; no silent mic disappearance without explanation.
+- **Depends on:** none. **Risk:** low.
+
+**P3.5 — Voice punctuation + cancel/discard** — `todo`
+- **Problem:** All ASR output is unpunctuated; the only remedy is the (currently destructive) Fix. There is no way to discard a bad dictation — release always inserts.
+- **Change:** Voice commands ("comma", "period", "new line" + Danish equivalents "komma", "punktum", "ny linje") in post-processing; basic auto-punctuation for models without native punctuation; a cancel gesture (e.g., drag the mic to a discard zone while holding) that drops the buffer without processing.
+- **Depends on:** none. **Risk:** low-medium.
+
+**P3.6 — IME fallback mode (biggest bet)** — `todo`
+- **Problem:** Accessibility `ACTION_SET_TEXT` fails on webviews, custom editors, terminals, and split-screen edge cases; an `InputMethodService` fallback is planned in `docs/ARCHITECTURE.md:40-56` but unimplemented. Also the Play Store policy hedge.
+- **Change:** Build the minimal QuietType IME (mic button + status), using `InputConnection.commitText`/`setComposingText`; offer per-app switching ("Switch to QuietType keyboard for this app?") when accessibility insertion fails.
+- **Depends on:** P0.3 (session events), P3.1 (failure detection). **Risk:** high effort. **Owner decision required before starting.**
+
+**P3.7 — Hardware push-to-talk + per-app profiles + collapsed overlay** — `todo` (backlog)
+- BT-headset push-to-talk (MediaSession/KeyEvent); per-app language profile defaults (extend the existing `HiddenFieldTarget` infrastructure); collapsed overlay mode (mic-only dot) and IME-inset-aware default placement (currently fixed offsets, `OverlayPlacement.kt:9-12`).
+
+### Phase 4 — Code & repo health (interleave with anything)
+
+**P4.1 — Move the 57 MB sherpa AAR out of git** — `todo`
+- **Problem:** `app/libs/sherpa-onnx-1.13.3.aar` (57 MB) is git-tracked; every runtime upgrade permanently bloats history. No checksum recorded anywhere (security-relevant binary — mic + all audio flow through it).
+- **Change:** Gradle download task fetching the pinned release AAR with SHA-256 verification (matching the project's own download policy); record checksum in `THIRD_PARTY_NOTICES.md`; stop committing the AAR (history rewrite is a separate owner decision — at minimum stop growing it; coordinate with P2.5).
+- **Risk:** low. **Note:** git history rewrite decision → owner.
+
+**P4.2 — Split `ui/QuietTypeApp.kt` (1,439 lines) + extract OverlayViewController** — `todo`
+- Five screens + nav + helpers in one file; `QuietTypeHomeScreen` takes 24 parameters; `QuietTypeAccessibilityService.kt` (702 lines) builds overlay views inline with `getChildAt(n)` magic indices (`:256,260`). Split into `ui/screens/…`, introduce `UiState`/events; extract `OverlayViewController` holding direct view refs.
+- **Depends on:** P0.3 (events shape the UiState). **Risk:** medium (large refactor, low behavioral risk).
+
+**P4.3 — Coroutines + minimal DI + deduplication** — `todo`
+- No coroutines anywhere; downloads and correction run on raw `Thread{}` without lifecycle (leak on rotation; double-Fix spawns two threads). `ModelCatalog.default()` rebuilt from ~15 call sites including in composition; `MainActivity.kt:402-419` maps a GGUF to `ModelRuntimeKind.WhisperCpp` (lying adapter); two ~90-line duplicated download flows; `AudioRecord` setup duplicated; notification logic duplicated; mic-permission check ×3; settings keys defined twice (`AppSettingsStore.kt:47-64` vs `AppSettingsCodec.kt:83-100`).
+- **Change:** lifecycle/service-scoped `CoroutineScope(Dispatchers.IO)` + `SupervisorJob`; one cancellable `ModelDownloadCoordinator`; tiny manual `AppGraph` (catalog, stores, installer, pipeline) constructed once; `ArtifactDescriptor` to kill the lying adapter; single `AppSettingsKeys` (fold into P1.5c settings cache).
+- **Risk:** medium.
+
+**P4.4 — Build hygiene** — `todo`
+- Add `abiFilters arm64-v8a` (or splits) to the app module; populate `proguard-rules.pro` (verify JNI names survive R8); add lint config (ktlint/detekt optional).
+
+**P4.5 — CI** — `todo`
+- GitHub Actions: `./gradlew testDebugUnitTest lintDebug assembleDebug` + the AAR checksum check from P4.1. Keep it dependency-light (SDK setup is the only hassle).
+
+**P4.6 — Delete dead code; add missing tests** — `todo`
+- Delete: `QuietTypeStatusScreen`/`OverlayPreviewCard` (`QuietTypeApp.kt:383-508`), `AppConfig.kt`, `ModelDownloadPlan`/`ModelArtifactVerifier` (`ModelDownload.kt:14-33`), `shouldStartOnPermissionGrant()`, `RecordingSessionLifecycle.shouldBroadcastProcessingFalseOnTerminalState`, `DictationTranscriptContract` duplicate `clean*` functions, `OfflineLiveTranscriptCoordinator` wrapper (use `LiveTranscriptSegmenter` directly).
+- Add: Robolectric round-trips for `AppSettingsStore`/`DictationHistoryStore`; the session-event contract from P0.2/P0.3; one instrumented smoke test of the accessibility insertion path. Migrate hardcoded UI strings to `strings.xml` (en + da) and unify the version string (currently in 3 places; `app/build.gradle.kts:30` is `versionName = "0.1.0-dev"`).
+
+**P4.7 — Docs & notices** — `todo`
+- Complete `THIRD_PARTY_NOTICES.md` (missing: Whisper tiny/base downloads, SmolLM2 GGUF, vendored llama.cpp/ggml MIT — a stated release-gate blocker); record the vendored llama.cpp upstream commit (`third_party/llama.cpp/VERSION.txt`); update `docs/THREAT_MODEL.md` to describe the real a11y event surface (metadata evaluated on throttled content-changed events; field text read only on insertion/Fix), the (removed) broadcast-spoofing vector, and the Fix→local-LLM data flow; fix `OnboardingFlow.kt:133` copy contradicting the real default; fix stale "later" copy in Settings; make `offlineOnly` actually gate downloads or rename it (PRIVACY.md expectation).
+
+---
+
+## 4. Decision Log (append-only; newest first)
+
+| Date | Decision | Rationale |
+|---|---|---|
+| 2026-11-27 | Plan created from the five-track review (`docs/REVIEW-2026-11-27.md`). No code changes yet. | Owner asked for a detailed, continuously-maintained plan so any AI can take over at any time. |
+| 2026-11-27 | Transcript transport: in-process event bus, not broadcasts (P0.2). | Fixes Android 8–12 spoofing (verified: `RECEIVER_NOT_EXPORTED` ignored below API 33; sender is implicit+setPackage, `minSdk 26`) *and* the three-sources-of-truth state problem with one change. |
+| 2026-11-27 | Default ASR target: Parakeet Ultra int8 (not edda-v0.2) for the multilingual profile; ekko-v1-tiny for compact; Whisper tiny/base demoted. | Parakeet Ultra is a drop-in (no new runtime), keeps 25-language coverage incl. Danish, native punctuation. edda-v0.2 (8.58 WER) is the Danish-first bet but needs whisper.cpp — evaluate in P2.3 before committing. Whisper tiny/base = 96–133 WER on Danish, unusable. |
+| 2026-11-27 | Keep SmolLM2-360M Q4_K_M as correction model for now. | Parakeet Ultra's native punctuation makes the LLM pass mostly redundant for it; Qwen3-0.6B thinking-mode budget awkward; Gemma 3 270M license gated. Re-scope Fix to lowercase models (P2.4) + make Fix non-destructive (P3.3). |
+| 2026-11-27 | `stopService()` → `startService(ActionStop)` rather than patching around the dead graceful-stop path. | The graceful-stop machinery (`RecordingSessionLifecycle`) was designed for exactly this and is currently unreachable; fixing delivery is smaller and safer than new teardown code. |
+
+## 5. Open questions for the owner
+
+1. **P2.3 / P3.6 scope:** Invest in a whisper.cpp runtime for a Danish-first profile (edda-v0.2), and/or the IME fallback mode? Both are multi-week bets (P3.6 is also the Play Store hedge).
+2. **P4.1 history:** Rewrite git history to drop the 57 MB AAR, or only stop tracking it going forward?
+3. **Defaults:** OK to flip live insertion ON by default (P1.4) and change the default model (P2.1) once device benchmarks pass — i.e., are current behavior-preserving release notes needed, or is pre-release breakage fine?
+4. **Danish UI:** Should the app ship a Danish `strings.xml` from the start of P4.6, or English-only for now?
+
+## 6. Gotchas (verified — do not rediscover these)
+
+- `stopService()` **never** delivers `onStartCommand` intents — the whole `ActionStop` path is dead in production today.
+- `ContextCompat.RECEIVER_NOT_EXPORTED` is **ignored by the platform below API 33**; `setPackage()` on the sender does not stop spoofed implicit broadcasts from other apps.
+- `LlamaAndroidBridge` loads its native lib in `init` (`System.loadLibrary`) — constructing it crashes hard on devices/emulators without the arm64 lib; the `correctionPipeline` is `lazy` so this surfaces on first Fix press and takes down the a11y service process. Wrap with `runCatching` + graceful "correction unavailable" fallback when touching this area.
+- The streaming final decode is deliberately skipped (`QuietTypeRecordingService.kt:198-204`) due to a native abort during teardown — do not "just re-enable" it; root-cause first (P1.6).
+- `minBufferSize` is coerced to ≥ `SampleRateHz/5` (3200 bytes ≈ 100–200 ms) — any blocking work on the read thread drops audio silently.
+- Whole-field `ACTION_SET_TEXT` triggers `TYPE_VIEW_CONTENT_CHANGED` back into `onAccessibilityEvent`, which currently does a full SharedPreferences load per event — measure after P1.5 to confirm the loop is gone.
+- No build-time measurement exists anywhere; treat all existing perf constants as guesses.
+- `keystore.properties` / keystores are correctly git-ignored; signing is optional for `assembleRelease` (builds unsigned).
+
+## 7. Plan changelog
+
+- **2026-11-27** — Initial plan created from `docs/REVIEW-2026-11-27.md`. All items `todo`; baseline `ee8a09e`.
