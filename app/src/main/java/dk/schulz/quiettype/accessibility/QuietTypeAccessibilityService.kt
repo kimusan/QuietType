@@ -58,6 +58,17 @@ class QuietTypeAccessibilityService : AccessibilityService() {
     private var lastFocusedSnapshot: FocusedFieldSnapshot? = null
     private val sessionEventListener: (DictationSessionEvent) -> Unit = { event ->
         when (event) {
+            is DictationSessionEvent.SessionStarted -> {
+                isDictationRecording = true
+                isDictationProcessing = false
+                keepActiveOverlayVisible()
+            }
+            is DictationSessionEvent.SessionFailed -> {
+                isDictationRecording = false
+                isDictationProcessing = false
+                keepActiveOverlayVisible()
+                showToast(event.reason)
+            }
             is DictationSessionEvent.ProcessingStateChanged -> {
                 isDictationProcessing = event.isProcessing
                 keepActiveOverlayVisible()

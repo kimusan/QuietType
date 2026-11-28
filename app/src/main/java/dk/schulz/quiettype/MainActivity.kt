@@ -20,9 +20,12 @@ import androidx.core.content.ContextCompat
 import dk.schulz.quiettype.accessibility.QuietTypeAccessibilityService
 import dk.schulz.quiettype.correction.CorrectionModel
 import dk.schulz.quiettype.correction.CorrectionModelCatalog
-import dk.schulz.quiettype.dictation.DictationSessionReducer
+import dk.schulz.quiettype.dictation.DictationBlockReason
+import dk.schulz.quiettype.dictation.DictationSessionBus
+import dk.schulz.quiettype.dictation.DictationSessionEvent
 import dk.schulz.quiettype.dictation.DictationSessionState
 import dk.schulz.quiettype.dictation.QuietTypeRecordingService
+import dk.schulz.quiettype.dictation.applyEvent
 import dk.schulz.quiettype.history.DictationHistoryEntry
 import dk.schulz.quiettype.history.DictationHistoryStore
 import dk.schulz.quiettype.models.ModelArtifactInstallResult
@@ -48,10 +51,19 @@ class MainActivity : ComponentActivity() {
     private var activeModelDownloadId by mutableStateOf<String?>(null)
     private var historyEntries by mutableStateOf<List<DictationHistoryEntry>>(emptyList())
 
+    // The recording service owns the session state; the UI only applies the events
+    // it publishes, so the on-screen state can never disagree with reality.
+    private val sessionEventListener: (DictationSessionEvent) -> Unit = { event ->
+        dictationState = dictationState.applyEvent(event)
+    }
+
     private val microphonePermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
-        dictationState = dictationState.copy(hasMicrophonePermission = granted)
+        dictationState = dictationState.copy(
+            hasMicrophonePermission = granted,
+            blockReason = if (granted) DictationBlockReason.None else dictationState.blockReason,
+        )
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -63,6 +75,7 @@ class MainActivity : ComponentActivity() {
         appSettings = settingsStore.load()
         historyEntries = historyStore.load()
         refreshRuntimeStatus()
+        DictationSessionBus.addListener(sessionEventListener)
 
         fun saveSettings(settings: AppSettings) {
             appSettings = settings
@@ -86,13 +99,7 @@ class MainActivity : ComponentActivity() {
                 onRequestMicrophonePermission = {
                     microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                 },
-                onStartRecordingShell = {
-                    if (hasMicrophonePermission()) {
-                        startRecordingShell()
-                    } else {
-                        microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                    }
-                },
+                onStartRecordingShell = ::startRecordingShell,
                 onStopRecordingShell = ::stopRecordingShell,
                 onSelectModel = { modelId ->
                     saveSettings(appSettings.copy(selectedModelId = modelId))
@@ -188,20 +195,26 @@ class MainActivity : ComponentActivity() {
         historyEntries = DictationHistoryStore(this).load()
     }
 
+    override fun onDestroy() {
+        DictationSessionBus.removeListener(sessionEventListener)
+        super.onDestroy()
+    }
+
     private fun startRecordingShell() {
-        dictationState = DictationSessionReducer.startRecording(
-            dictationState.copy(hasMicrophonePermission = hasMicrophonePermission()),
-        )
-        if (dictationState.isRecording) {
-            runCatching {
-                ContextCompat.startForegroundService(
-                    this,
-                    QuietTypeRecordingService.startIntent(this),
-                )
-            }.onFailure { error ->
-                dictationState = DictationSessionReducer.stopRecording(dictationState)
-                modelDownloadStatus = "QuietType could not start dictation: ${error.message ?: error::class.java.simpleName}."
-            }
+        if (!hasMicrophonePermission()) {
+            dictationState = dictationState.copy(blockReason = DictationBlockReason.MicrophonePermissionMissing)
+            microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            return
+        }
+        runCatching {
+            ContextCompat.startForegroundService(
+                this,
+                QuietTypeRecordingService.startIntent(this),
+            )
+        }.onFailure { error ->
+            dictationState = dictationState.copy(
+                failureReason = "QuietType could not start dictation: ${error.message ?: error::class.java.simpleName}.",
+            )
         }
     }
 
@@ -210,7 +223,6 @@ class MainActivity : ComponentActivity() {
         // final decode before stopping itself; stopService() would destroy it
         // mid-decode instead.
         runCatching { startService(QuietTypeRecordingService.stopIntent(this)) }
-        dictationState = DictationSessionReducer.stopRecording(dictationState)
     }
 
     private fun copyHistoryEntry(entry: DictationHistoryEntry) {

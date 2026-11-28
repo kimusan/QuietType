@@ -5,12 +5,12 @@ import android.os.Looper
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
- * In-process channel for dictation transcript events.
+ * In-process channel for dictation transcript and session events.
  *
  * The recording service is the only publisher; the accessibility service and the
  * in-app UI subscribe. This replaces the previous implicit-broadcast transport,
- * which any installed app could spoof on Android 8-12 where the platform does
- * not enforce RECEIVER_NOT_EXPORTED (minSdk is 26).
+ * which any installed app could spoof on Android 8-12 where the platform does not
+ * enforce RECEIVER_NOT_EXPORTED (minSdk is 26).
  *
  * Events are delivered to listeners on the main thread, in publication order.
  */
@@ -38,6 +38,8 @@ object DictationSessionBus {
 }
 
 sealed interface DictationSessionEvent {
+    data class SessionStarted(val modelName: String) : DictationSessionEvent
+    data class SessionFailed(val reason: String) : DictationSessionEvent
     data class FinalTranscript(val transcript: String) : DictationSessionEvent
     data class LiveTranscript(val transcript: String) : DictationSessionEvent
     data class ProcessingStateChanged(val isProcessing: Boolean) : DictationSessionEvent

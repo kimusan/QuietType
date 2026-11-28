@@ -6,35 +6,63 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DictationSessionTest {
-    @Test
-    fun cannotStartRecordingUntilMicrophonePermissionIsGranted() {
-        val state = DictationSessionState.idle(hasMicrophonePermission = false)
-
-        val result = DictationSessionReducer.startRecording(state)
-
-        assertFalse(result.isRecording)
-        assertEquals(DictationBlockReason.MicrophonePermissionMissing, result.blockReason)
-    }
+    private fun idle(permission: Boolean = true) = DictationSessionState.idle(hasMicrophonePermission = permission)
 
     @Test
-    fun startsForegroundRecordingShellWhenPermissionIsGranted() {
-        val state = DictationSessionState.idle(hasMicrophonePermission = true)
+    fun sessionStartedMarksStateRecordingAndClearsPreviousSession() {
+        val afterFailure = idle().applyEvent(DictationSessionEvent.SessionFailed("model missing"))
 
-        val result = DictationSessionReducer.startRecording(state)
+        val result = afterFailure.applyEvent(DictationSessionEvent.SessionStarted("Parakeet"))
 
         assertTrue(result.isRecording)
+        assertFalse(result.isProcessing)
         assertEquals(DictationBlockReason.None, result.blockReason)
+        assertEquals("", result.failureReason)
     }
 
     @Test
-    fun finalStubTranscriptIsAvailableAfterStop() {
-        val recording = DictationSessionReducer.startRecording(
-            DictationSessionState.idle(hasMicrophonePermission = true),
-        )
+    fun sessionFailedClearsRecordingAndExposesReason() {
+        val recording = idle().applyEvent(DictationSessionEvent.SessionStarted("Parakeet"))
 
-        val stopped = DictationSessionReducer.stopRecording(recording)
+        val result = recording.applyEvent(DictationSessionEvent.SessionFailed("Download and prepare the model."))
 
-        assertFalse(stopped.isRecording)
-        assertEquals("QuietType dictation test", stopped.latestFinalTranscript)
+        assertFalse(result.isRecording)
+        assertFalse(result.isProcessing)
+        assertEquals("Download and prepare the model.", result.failureReason)
+    }
+
+    @Test
+    fun liveTranscriptUpdatesPartialWhileRecording() {
+        val recording = idle().applyEvent(DictationSessionEvent.SessionStarted("Parakeet"))
+
+        val result = recording.applyEvent(DictationSessionEvent.LiveTranscript("hello"))
+
+        assertTrue(result.isRecording)
+        assertEquals("hello", result.latestPartialTranscript)
+    }
+
+    @Test
+    fun finalTranscriptEndsSessionAndStoresText() {
+        val recording = idle()
+            .applyEvent(DictationSessionEvent.SessionStarted("Parakeet"))
+            .applyEvent(DictationSessionEvent.ProcessingStateChanged(isProcessing = true))
+
+        val result = recording.applyEvent(DictationSessionEvent.FinalTranscript("hello QuietType"))
+
+        assertFalse(result.isRecording)
+        assertFalse(result.isProcessing)
+        assertEquals("hello QuietType", result.latestFinalTranscript)
+    }
+
+    @Test
+    fun processingStateChangesWithoutAffectingRecording() {
+        val recording = idle().applyEvent(DictationSessionEvent.SessionStarted("Parakeet"))
+
+        val processing = recording.applyEvent(DictationSessionEvent.ProcessingStateChanged(isProcessing = true))
+        val idleAgain = processing.applyEvent(DictationSessionEvent.ProcessingStateChanged(isProcessing = false))
+
+        assertTrue(processing.isProcessing)
+        assertTrue(idleAgain.isRecording)
+        assertFalse(idleAgain.isProcessing)
     }
 }

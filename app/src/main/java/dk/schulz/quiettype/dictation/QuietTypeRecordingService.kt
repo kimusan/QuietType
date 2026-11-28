@@ -56,6 +56,7 @@ class QuietTypeRecordingService : Service() {
         }
 
         if (!hasMicrophonePermission()) {
+            publishSessionFailed("Allow microphone in QuietType before dictating.")
             stopSelf()
             return START_NOT_STICKY
         }
@@ -78,12 +79,14 @@ class QuietTypeRecordingService : Service() {
         if (recordingThread?.isAlive == true || !hasMicrophonePermission()) return
         val model = ModelCatalog.default().modelById(settingsStore.load().selectedModelId)
         if (model == null) {
+            publishSessionFailed("No dictation model is selected. Pick one on the Models screen.")
             stopSelf()
             return
         }
         val runtimeDirectory = File(filesDir, "models/${model.id}/runtime")
         if (!SherpaRuntimeConfig.canRunDictation(model, runtimeDirectory)) {
             notifyStatus("Download and prepare ${model.name} before dictating.")
+            publishSessionFailed("Download and prepare ${model.name} before dictating.")
             stopSelf()
             return
         }
@@ -101,9 +104,20 @@ class QuietTypeRecordingService : Service() {
                     modelName = model.name,
                     runtimeDirectory = runtimeDirectory,
                 )
-                else -> notifyStatus("${model.name} is not supported for dictation yet.")
+                else -> {
+                    notifyStatus("${model.name} is not supported for dictation yet.")
+                    publishSessionFailed("${model.name} is not supported for dictation yet.")
+                }
             }
         }, "QuietTypeSherpaRecognition").apply { start() }
+    }
+
+    private fun publishSessionFailed(reason: String) {
+        DictationSessionBus.publish(DictationSessionEvent.SessionFailed(reason))
+    }
+
+    private fun publishSessionStarted(modelName: String) {
+        DictationSessionBus.publish(DictationSessionEvent.SessionStarted(modelName))
     }
 
     @SuppressLint("MissingPermission")
@@ -111,7 +125,10 @@ class QuietTypeRecordingService : Service() {
         var recognizer: OfflineRecognizer? = null
         try {
             val settings = settingsStore.load()
-            val model = ModelCatalog.default().modelById(settings.selectedModelId) ?: return
+            val model = ModelCatalog.default().modelById(settings.selectedModelId) ?: run {
+                publishSessionFailed("The selected dictation model is not available.")
+                return
+            }
             recognizer = OfflineRecognizer(
                 assetManager = null,
                 config = SherpaRuntimeConfig.buildOfflineRecognizerConfig(
@@ -129,19 +146,25 @@ class QuietTypeRecordingService : Service() {
             } else {
                 null
             }
+            publishSessionStarted(modelName)
             val audioChunks = recordHeldAudio(
                 modelName = modelName,
                 recognizer = recognizer,
                 liveCoordinator = liveCoordinator,
                 liveDecodePolicy = liveDecodePolicy,
             )
-            if (audioChunks.isEmpty()) return
+            if (audioChunks.isEmpty()) {
+                publishSessionFailed("QuietType heard no speech to transcribe.")
+                return
+            }
             broadcastProcessingState(true)
             val finalTranscript = decodeOfflineTranscript(recognizer, audioChunks)
             val finalDelta = liveCoordinator?.onFinalTranscript(finalTranscript) ?: finalTranscript
             broadcastFinalTranscript(finalDelta)
         } catch (error: Throwable) {
-            notifyStatus("QuietType dictation stopped: ${error.message ?: error::class.java.simpleName}.")
+            val reason = "QuietType dictation stopped: ${error.message ?: error::class.java.simpleName}."
+            notifyStatus(reason)
+            publishSessionFailed(reason)
         } finally {
             recognizer?.release()
             broadcastProcessingState(false)
@@ -181,12 +204,14 @@ class QuietTypeRecordingService : Service() {
             if (audioRecord.state != AudioRecord.STATE_INITIALIZED) {
                 audioRecord.release()
                 notifyStatus("Could not open microphone for QuietType.")
+                publishSessionFailed("Could not open microphone for QuietType.")
                 return
             }
             recorder = audioRecord
             val shortBuffer = ShortArray(minBufferSize / 2)
             audioRecord.startRecording()
             notifyStatus("QuietType is dictating with $modelName.")
+            publishSessionStarted(modelName)
             while (keepRecording.get()) {
                 val read = audioRecord.read(shortBuffer, 0, shortBuffer.size)
                 if (read <= 0) continue
@@ -209,7 +234,9 @@ class QuietTypeRecordingService : Service() {
             val finalText = liveSegmenter?.remainingSegment(lastText) ?: lastText
             broadcastFinalTranscript(finalText)
         } catch (error: Throwable) {
-            notifyStatus("QuietType dictation stopped: ${error.message ?: error::class.java.simpleName}.")
+            val reason = "QuietType dictation stopped: ${error.message ?: error::class.java.simpleName}."
+            notifyStatus(reason)
+            publishSessionFailed(reason)
         } finally {
             runCatching { recorder?.stop() }
             recorder?.release()
@@ -244,6 +271,7 @@ class QuietTypeRecordingService : Service() {
         if (audioRecord.state != AudioRecord.STATE_INITIALIZED) {
             audioRecord.release()
             notifyStatus("Could not open microphone for QuietType.")
+            publishSessionFailed("Could not open microphone for QuietType.")
             return emptyList()
         }
         val chunks = mutableListOf<FloatArray>()
@@ -317,7 +345,13 @@ class QuietTypeRecordingService : Service() {
     }
 
     private fun broadcastFinalTranscript(transcript: String) {
-        val clean = DictationTranscriptContract.cleanFinalTranscript(transcript) ?: return
+        val clean = DictationTranscriptContract.cleanFinalTranscript(transcript)
+        if (clean == null) {
+            // A blank final transcript still terminates the session; publish a
+            // terminal event so observers never stay stuck in a processing state.
+            publishSessionFailed("QuietType heard no speech to transcribe.")
+            return
+        }
         DictationSessionBus.publish(DictationSessionEvent.FinalTranscript(clean))
     }
 
