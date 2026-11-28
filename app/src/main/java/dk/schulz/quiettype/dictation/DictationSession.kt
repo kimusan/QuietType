@@ -62,4 +62,9 @@ fun DictationSessionState.applyEvent(event: DictationSessionEvent): DictationSes
     is DictationSessionEvent.ProcessingStateChanged -> copy(
         isProcessing = event.isProcessing,
     )
+
+    is DictationSessionEvent.SessionEnded -> copy(
+        isRecording = false,
+        isProcessing = false,
+    )
 }

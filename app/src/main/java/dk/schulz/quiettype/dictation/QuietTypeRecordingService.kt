@@ -203,7 +203,13 @@ class QuietTypeRecordingService : Service() {
                 )
                 metrics.modelLoadMs = metrics.nowMs() - modelLoadStart
             }
-            val liveCoordinator = if (settings.liveSentenceInsertionEnabled) OfflineLiveTranscriptCoordinator() else null
+            val liveTracker = if (settings.liveSentenceInsertionEnabled) {
+                IncrementalLiveTranscriptTracker(
+                    maxWindowSamples = SherpaRuntimeConfig.SampleRateHz * IncrementalLiveTranscriptTracker.DefaultMaxWindowSeconds,
+                )
+            } else {
+                null
+            }
             val liveDecodePolicy = if (settings.liveSentenceInsertionEnabled) {
                 OfflineLiveDecodePolicy(
                     firstDecodeSamples = SherpaRuntimeConfig.SampleRateHz * 2,
@@ -216,7 +222,7 @@ class QuietTypeRecordingService : Service() {
                 modelName = model.name,
                 earlyCapture = earlyCapture,
                 recognizer = recognizer,
-                liveCoordinator = liveCoordinator,
+                liveTracker = liveTracker,
                 liveDecodePolicy = liveDecodePolicy,
                 metrics = metrics,
             )
@@ -226,10 +232,17 @@ class QuietTypeRecordingService : Service() {
             }
             broadcastProcessingState(true)
             val finalDecodeStart = metrics.nowMs()
-            val finalTranscript = decodeOfflineTranscript(recognizer, audioChunks)
+            // Everything before the live tracker's region was already committed
+            // (and inserted) live; only the tail region needs a final decode.
+            val tailStartSamples = liveTracker?.regionStart() ?: 0
+            val finalTranscript = decodeOfflineTranscript(recognizer, chunksFrom(audioChunks, tailStartSamples))
             metrics.finalDecodeMs = metrics.nowMs() - finalDecodeStart
-            val finalDelta = liveCoordinator?.onFinalTranscript(finalTranscript) ?: finalTranscript
-            broadcastFinalTranscript(finalDelta)
+            val finalDelta = liveTracker?.onFinalTailDecoded(finalTranscript)
+            when {
+                finalDelta != null -> broadcastFinalTranscript(finalDelta)
+                liveTracker != null -> DictationSessionBus.publish(DictationSessionEvent.SessionEnded)
+                else -> broadcastFinalTranscript(finalTranscript)
+            }
         } catch (error: Throwable) {
             sessionFailed = true
             val reason = "QuietType dictation stopped: ${error.message ?: error::class.java.simpleName}."
@@ -347,7 +360,7 @@ class QuietTypeRecordingService : Service() {
         modelName: String,
         earlyCapture: EarlyMicrophoneCapture,
         recognizer: OfflineRecognizer? = null,
-        liveCoordinator: OfflineLiveTranscriptCoordinator? = null,
+        liveTracker: IncrementalLiveTranscriptTracker? = null,
         liveDecodePolicy: OfflineLiveDecodePolicy? = null,
         metrics: DictationSessionMetrics,
     ): List<FloatArray> {
@@ -384,19 +397,25 @@ class QuietTypeRecordingService : Service() {
             }
             if (
                 recognizer != null &&
-                liveCoordinator != null &&
+                liveTracker != null &&
                 liveDecodePolicy != null &&
                 liveDecodePolicy.onSamplesCaptured(capturedSamples)
             ) {
-                val decodeStart = metrics.nowMs()
-                val partial = decodeOfflineTranscript(recognizer, chunks)
-                metrics.recordLiveDecode(
-                    decodeMs = metrics.nowMs() - decodeStart,
-                    audioMs = metrics.capturedAudioMs,
-                )
-                liveCoordinator.onPartialTranscript(partial)?.let {
-                    metrics.recordFirstText()
-                    broadcastLiveTranscript(it)
+                // Decode only the current region's audio (since the last live
+                // commit) instead of the whole session.
+                val fromSamples = liveTracker.regionStart()
+                val windowChunks = chunksFrom(chunks, fromSamples)
+                if (windowChunks.isNotEmpty()) {
+                    val decodeStart = metrics.nowMs()
+                    val partial = decodeOfflineTranscript(recognizer, windowChunks)
+                    metrics.recordLiveDecode(
+                        decodeMs = metrics.nowMs() - decodeStart,
+                        audioMs = (capturedSamples - fromSamples) * 1000.0 / SherpaRuntimeConfig.SampleRateHz,
+                    )
+                    liveTracker.onWindowDecoded(partial, windowEndSamples = capturedSamples)?.let {
+                        metrics.recordFirstText()
+                        broadcastLiveTranscript(it)
+                    }
                 }
             }
         }
@@ -412,6 +431,24 @@ class QuietTypeRecordingService : Service() {
         metrics.droppedAudioMs =
             earlyCapture.droppedSamples() * 1000.0 / SherpaRuntimeConfig.SampleRateHz
         return chunks
+    }
+
+    /** The sub-list of [chunks] covering audio from [startSamples] onward. */
+    private fun chunksFrom(chunks: List<FloatArray>, startSamples: Int): List<FloatArray> {
+        if (startSamples <= 0) return chunks
+        val out = mutableListOf<FloatArray>()
+        var chunkStart = 0
+        for (chunk in chunks) {
+            val chunkEnd = chunkStart + chunk.size
+            if (chunkEnd <= startSamples) {
+                chunkStart = chunkEnd
+                continue
+            }
+            val offset = (startSamples - chunkStart).coerceAtLeast(0)
+            out += if (offset == 0) chunk else chunk.copyOfRange(offset, chunk.size)
+            chunkStart = chunkEnd
+        }
+        return out
     }
 
     private fun stopRecognitionSession() {

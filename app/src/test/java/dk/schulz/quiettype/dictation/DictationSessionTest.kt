@@ -55,6 +55,21 @@ class DictationSessionTest {
     }
 
     @Test
+    fun sessionEndedClearsRecordingWithoutFailureOrTranscript() {
+        val recording = idle()
+            .applyEvent(DictationSessionEvent.SessionStarted("Parakeet"))
+            .applyEvent(DictationSessionEvent.ProcessingStateChanged(isProcessing = true))
+
+        val result = recording.applyEvent(DictationSessionEvent.SessionEnded)
+
+        assertFalse(result.isRecording)
+        assertFalse(result.isProcessing)
+        assertEquals(DictationBlockReason.None, result.blockReason)
+        assertEquals("", result.failureReason)
+        assertEquals("", result.latestFinalTranscript)
+    }
+
+    @Test
     fun processingStateChangesWithoutAffectingRecording() {
         val recording = idle().applyEvent(DictationSessionEvent.SessionStarted("Parakeet"))
 

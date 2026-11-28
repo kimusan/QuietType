@@ -43,4 +43,11 @@ sealed interface DictationSessionEvent {
     data class FinalTranscript(val transcript: String) : DictationSessionEvent
     data class LiveTranscript(val transcript: String) : DictationSessionEvent
     data class ProcessingStateChanged(val isProcessing: Boolean) : DictationSessionEvent
+
+    /**
+     * The session ended cleanly with no final text to insert — every word was
+     * already committed live. Observers must clear their recording/processing
+     * state without showing an error or inserting anything.
+     */
+    data object SessionEnded : DictationSessionEvent
 }

@@ -80,6 +80,12 @@ class QuietTypeAccessibilityService : AccessibilityService() {
             }
             is DictationSessionEvent.LiveTranscript ->
                 insertTranscriptIntoFocusedField(event.transcript, recordHistory = false)
+
+            is DictationSessionEvent.SessionEnded -> {
+                isDictationRecording = false
+                isDictationProcessing = false
+                keepActiveOverlayVisible()
+            }
         }
     }
 
