@@ -20,7 +20,7 @@ This file tracks third-party software and model artifacts used by QuietType. It 
 
 | Component | Use | Source | License / notice status |
 | --- | --- | --- | --- |
-| sherpa-onnx 1.13.3 Android AAR | Local ASR runtime loaded from `app/libs/sherpa-onnx-1.13.3.aar` | https://github.com/k2-fsa/sherpa-onnx | Apache-2.0 according to upstream project license. Before public release, verify the exact AAR provenance, SHA-256, included native libraries, and any bundled third-party notices from the upstream release artifact. |
+| sherpa-onnx 1.13.3 Android AAR | Local ASR runtime, downloaded at build time by the `downloadSherpaAar` Gradle task (untracked binary). Pinned URL: https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.3/sherpa-onnx-1.13.3.aar | https://github.com/k2-fsa/sherpa-onnx | Apache-2.0 according to upstream project license. SHA-256 (verified against the upstream v1.13.3 release asset and enforced by the build): `243ad797a3b6e75ebbeaf7a2ab4aec0777e7d71b730685abb762a120940b07b6`. Before public release, verify the included native libraries and any bundled third-party notices from the upstream release artifact. |
 
 ## Downloadable ASR model artifacts
 

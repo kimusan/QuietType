@@ -1,9 +1,68 @@
 import java.util.Properties
+import java.security.MessageDigest
+import java.net.HttpURLConnection
+import java.net.URI
 
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
 }
+
+// Pinned native ASR runtime. The AAR is NOT git-tracked (57 MB binary; the
+// committed copy was removed in P4.1) — it is downloaded at build time from
+// the pinned upstream release and SHA-256-verified, mirroring the project's
+// own model-download policy. The checksum is also recorded in
+// THIRD_PARTY_NOTICES.md; keep both in sync when bumping (P2.5).
+val sherpaOnnxVersion = "1.13.3"
+val sherpaAarUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v$sherpaOnnxVersion/sherpa-onnx-$sherpaOnnxVersion.aar"
+val sherpaAarSha256 = "243ad797a3b6e75ebbeaf7a2ab4aec0777e7d71b730685abb762a120940b07b6"
+val sherpaAarFile = layout.projectDirectory.file("libs/sherpa-onnx-$sherpaOnnxVersion.aar").asFile
+
+private fun File.sha256(): String = MessageDigest.getInstance("SHA-256")
+    .digest(readBytes())
+    .joinToString("") { byte -> String.format("%02x", byte) }
+
+val downloadSherpaAar = tasks.register("downloadSherpaAar") {
+    group = "build setup"
+    description = "Downloads the pinned sherpa-onnx AAR (untracked) and verifies its SHA-256."
+    inputs.property("sherpaAarUrl", sherpaAarUrl)
+    inputs.property("sherpaAarSha256", sherpaAarSha256)
+    outputs.file(sherpaAarFile)
+    doLast {
+        if (sherpaAarFile.exists() && sherpaAarFile.sha256().equals(sherpaAarSha256, ignoreCase = true)) {
+            return@doLast
+        }
+        logger.lifecycle("Downloading $sherpaAarUrl ...")
+        val tempFile = File(sherpaAarFile.parentFile, "${sherpaAarFile.name}.tmp")
+        val connection = URI(sherpaAarUrl).toURL().openConnection() as HttpURLConnection
+        connection.connectTimeout = 30_000
+        connection.readTimeout = 300_000
+        try {
+            connection.inputStream.use { input ->
+                tempFile.outputStream().use { output -> input.copyTo(output) }
+            }
+        } finally {
+            connection.disconnect()
+        }
+        val actualSha256 = tempFile.sha256()
+        if (!actualSha256.equals(sherpaAarSha256, ignoreCase = true)) {
+            tempFile.delete()
+            throw GradleException(
+                "sherpa-onnx AAR checksum mismatch: expected $sherpaAarSha256, got $actualSha256. " +
+                    "Refusing to use the downloaded file; not moved into place.",
+            )
+        }
+        if (!tempFile.renameTo(sherpaAarFile)) {
+            tempFile.delete()
+            throw GradleException("Could not move the verified AAR into place at ${sherpaAarFile.absolutePath}.")
+        }
+    }
+}
+
+// The AAR dependency carries the download task as its build dependency, so
+// every consumer (compile, lint, unit tests) orders it automatically.
+val sherpaAarCollection = files(sherpaAarFile).builtBy(downloadSherpaAar)
+
 
 val keystorePropertiesFile = rootProject.file("keystore.properties")
 val keystoreProperties = Properties().apply {
@@ -85,7 +144,7 @@ dependencies {
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.commons.compress)
     implementation(project(":llama-android"))
-    implementation(files("libs/sherpa-onnx-1.13.3.aar"))
+    implementation(sherpaAarCollection)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
 

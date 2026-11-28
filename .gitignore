@@ -23,5 +23,10 @@ release.properties
 *.aab
 *.apks
 *.idsig
+
+# Build-time downloaded runtime binary (P4.1: fetched by the downloadSherpaAar
+# Gradle task with SHA-256 verification; checksum lives in build.gradle.kts
+# and THIRD_PARTY_NOTICES.md)
+app/libs/*.aar
 FDROID_RELEASE_GUIDE.md
 GOOGLE_PLAY_RELEASE_GUIDE.md
