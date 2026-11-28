@@ -1,12 +1,10 @@
 package dk.schulz.quiettype.accessibility
 
-import android.Manifest
 import android.accessibilityservice.AccessibilityService
 import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.content.pm.PackageManager
 import android.graphics.PixelFormat
 import android.os.Build
 import android.os.Bundle
@@ -22,6 +20,8 @@ import android.widget.Toast
 import androidx.annotation.ColorInt
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import dk.schulz.quiettype.AppGraph
+import dk.schulz.quiettype.QuietTypeApplication
 import dk.schulz.quiettype.R
 import dk.schulz.quiettype.correction.CorrectionExecutionResult
 import dk.schulz.quiettype.correction.CorrectionPipeline
@@ -36,6 +36,7 @@ import dk.schulz.quiettype.history.DictationHistoryStore
 import dk.schulz.quiettype.settings.AppSettingsStore
 import dk.schulz.quiettype.settings.DictationInteraction
 import dk.schulz.quiettype.settings.OverlayColorPreset
+import dk.schulz.quiettype.util.hasMicrophonePermission
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -43,6 +44,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 class QuietTypeAccessibilityService : AccessibilityService() {
+    private val graph: AppGraph get() = (application as QuietTypeApplication).graph
     private lateinit var settingsStore: AppSettingsStore
     private lateinit var historyStore: DictationHistoryStore
     private lateinit var windowManager: WindowManager
@@ -52,7 +54,7 @@ class QuietTypeAccessibilityService : AccessibilityService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val correctionPipeline by lazy {
         CorrectionPipeline(
-            modelRootDirectory = filesDir.resolve("correction-models"),
+            modelRootDirectory = graph.correctionModelRootDirectory,
             llamaEngine = LlamaModelCorrectionEngine(applicationContext),
         )
     }
@@ -136,8 +138,8 @@ class QuietTypeAccessibilityService : AccessibilityService() {
 
     override fun onCreate() {
         super.onCreate()
-        settingsStore = AppSettingsStore(this)
-        historyStore = DictationHistoryStore(this)
+        settingsStore = graph.settingsStore
+        historyStore = graph.historyStore
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         DictationSessionBus.addListener(sessionEventListener)
     }
@@ -476,7 +478,7 @@ class QuietTypeAccessibilityService : AccessibilityService() {
     }
 
     private fun startDictationRecording() {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+        if (!hasMicrophonePermission()) {
             showToast(getString(R.string.mic_permission_needed))
             isDictationRecording = false
             return

@@ -5,7 +5,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
@@ -31,8 +30,6 @@ import dk.schulz.quiettype.dictation.QuietTypeRecordingService
 import dk.schulz.quiettype.dictation.RecognizerResidency
 import dk.schulz.quiettype.dictation.applyEvent
 import dk.schulz.quiettype.history.DictationHistoryEntry
-import dk.schulz.quiettype.history.DictationHistoryStore
-import dk.schulz.quiettype.models.ModelArtifactInstaller
 import dk.schulz.quiettype.models.ModelCatalogReducer
 import dk.schulz.quiettype.models.ModelCatalogState
 import dk.schulz.quiettype.models.ModelDownloadCoordinator
@@ -43,10 +40,11 @@ import dk.schulz.quiettype.models.ModelDownloadProgress
 import dk.schulz.quiettype.models.ModelInstallState
 import dk.schulz.quiettype.models.toArtifactDescriptor
 import dk.schulz.quiettype.settings.AppSettings
-import dk.schulz.quiettype.settings.AppSettingsStore
 import dk.schulz.quiettype.ui.QuietTypeApp
+import dk.schulz.quiettype.util.hasMicrophonePermission
 
 class MainActivity : ComponentActivity() {
+    private val graph: AppGraph get() = (application as QuietTypeApplication).graph
     private var appSettings by mutableStateOf(AppSettings.default())
     private var dictationState by mutableStateOf(
         DictationSessionState.idle(hasMicrophonePermission = false),
@@ -77,8 +75,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        val settingsStore = AppSettingsStore(this)
-        val historyStore = DictationHistoryStore(this)
+        val settingsStore = graph.settingsStore
+        val historyStore = graph.historyStore
         appSettings = settingsStore.load()
         historyEntries = historyStore.load()
         refreshRuntimeStatus()
@@ -182,9 +180,7 @@ class MainActivity : ComponentActivity() {
                     // model; its files are gone, so evict it from memory.
                     RecognizerResidency.shared.evictAll()
                     modelCatalogState().catalog.modelById(modelId)?.let { model ->
-                        ModelArtifactInstaller(
-                            modelRootDirectory = filesDir.resolve("models"),
-                        ).delete(model.toArtifactDescriptor())
+                        graph.modelInstaller.delete(model.toArtifactDescriptor())
                     }
                     modelDownloadStatus = getString(R.string.model_deleted_files_template, modelId)
                     modelDownloadProgress = null
@@ -203,7 +199,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         refreshRuntimeStatus()
-        historyEntries = DictationHistoryStore(this).load()
+        historyEntries = graph.historyStore.load()
     }
 
     override fun onDestroy() {
@@ -242,13 +238,7 @@ class MainActivity : ComponentActivity() {
         Toast.makeText(this, getString(R.string.history_entry_copied), Toast.LENGTH_SHORT).show()
     }
 
-    private fun hasMicrophonePermission(): Boolean = ContextCompat.checkSelfPermission(
-        this,
-        Manifest.permission.RECORD_AUDIO,
-    ) == PackageManager.PERMISSION_GRANTED
-
-    private fun refreshRuntimeStatus() {
-        val hasMic = hasMicrophonePermission()
+    private fun refreshRuntimeStatus() {        val hasMic = hasMicrophonePermission()
         dictationState = dictationState.copy(hasMicrophonePermission = hasMic)
         isAccessibilityEnabled = isQuietTypeAccessibilityEnabled()
     }
@@ -278,9 +268,7 @@ class MainActivity : ComponentActivity() {
         val descriptor = model.toArtifactDescriptor() ?: return
         val started = downloadCoordinator.download(
             descriptor = descriptor,
-            installer = ModelArtifactInstaller(
-                modelRootDirectory = filesDir.resolve("correction-models"),
-            ),
+            installer = graph.correctionModelInstaller,
             onProgress = { progress ->
                 modelDownloadProgress = progress
                 modelDownloadStatus = progress.label(model.name)
@@ -330,9 +318,7 @@ class MainActivity : ComponentActivity() {
 
     private fun deleteCorrectionModel(model: CorrectionModel) {
         val downloadable = model.toArtifactDescriptor() ?: return
-        ModelArtifactInstaller(
-            modelRootDirectory = filesDir.resolve("correction-models"),
-        ).delete(downloadable)
+        graph.correctionModelInstaller.delete(downloadable)
     }
 
     private fun startModelDownload(
@@ -357,9 +343,7 @@ class MainActivity : ComponentActivity() {
         }
         val started = downloadCoordinator.download(
             descriptor = model.toArtifactDescriptor(),
-            installer = ModelArtifactInstaller(
-                modelRootDirectory = filesDir.resolve("models"),
-            ),
+            installer = graph.modelInstaller,
             onProgress = { progress ->
                 modelDownloadProgress = progress
                 modelDownloadStatus = progress.label(model.name)

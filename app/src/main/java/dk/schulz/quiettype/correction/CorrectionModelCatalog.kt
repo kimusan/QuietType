@@ -40,7 +40,12 @@ data class CorrectionModelCatalog(
     fun modelById(modelId: String): CorrectionModel? = models.firstOrNull { it.id == modelId }
 
     companion object {
-        fun default(): CorrectionModelCatalog = CorrectionModelCatalog(
+        // Constant catalog; build once per process.
+        private val defaultCatalog: CorrectionModelCatalog by lazy { buildDefault() }
+
+        fun default(): CorrectionModelCatalog = defaultCatalog
+
+        private fun buildDefault(): CorrectionModelCatalog = CorrectionModelCatalog(
             models = listOf(
                 CorrectionModel(
                     id = "deterministic-cleanup",

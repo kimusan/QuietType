@@ -1,6 +1,5 @@
 package dk.schulz.quiettype.dictation
 
-import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
@@ -9,25 +8,26 @@ import android.app.Service
 import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.media.AudioRecord
 import android.os.Build
 import android.os.Debug
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
-import androidx.core.content.ContextCompat
 import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import com.k2fsa.sherpa.onnx.OfflineStream
 import com.k2fsa.sherpa.onnx.OnlineRecognizer
 import com.k2fsa.sherpa.onnx.OnlineStream
+import dk.schulz.quiettype.AppGraph
 import dk.schulz.quiettype.BuildConfig
+import dk.schulz.quiettype.QuietTypeApplication
 import dk.schulz.quiettype.R
 import dk.schulz.quiettype.models.ModelCatalog
 import dk.schulz.quiettype.models.ModelRuntimeKind
 import dk.schulz.quiettype.models.VoiceModel
 import dk.schulz.quiettype.settings.AppSettings
 import dk.schulz.quiettype.settings.AppSettingsStore
+import dk.schulz.quiettype.util.hasMicrophonePermission
 import android.util.Log
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
@@ -43,10 +43,11 @@ class QuietTypeRecordingService : Service() {
     @Volatile
     private var recordingThread: Thread? = null
     private lateinit var settingsStore: AppSettingsStore
+    private val graph: AppGraph get() = (application as QuietTypeApplication).graph
 
     override fun onCreate() {
         super.onCreate()
-        settingsStore = AppSettingsStore(this)
+        settingsStore = graph.settingsStore
         if (BuildConfig.DEBUG) {
             SessionMetrics.sink = { line ->
                 Log.d("QuietTypeMetrics", line)
@@ -117,7 +118,7 @@ class QuietTypeRecordingService : Service() {
             stopSelf()
             return
         }
-        val runtimeDirectory = File(filesDir, "models/${model.id}/runtime")
+        val runtimeDirectory = File(graph.modelRootDirectory, "${model.id}/runtime")
         if (!SherpaRuntimeConfig.canRunDictation(model, runtimeDirectory)) {
             notifyStatus(getString(R.string.dictation_failed_model_not_ready, model.name))
             publishSessionFailed(getString(R.string.dictation_failed_model_not_ready, model.name))
@@ -523,11 +524,6 @@ class QuietTypeRecordingService : Service() {
             getSystemService(NotificationManager::class.java).notify(NotificationId, buildNotification(message))
         }
     }
-
-    private fun hasMicrophonePermission(): Boolean = ContextCompat.checkSelfPermission(
-        this,
-        Manifest.permission.RECORD_AUDIO,
-    ) == PackageManager.PERMISSION_GRANTED
 
     private fun buildNotification(message: String): Notification = NotificationCompat.Builder(this, ChannelId)
         .setSmallIcon(R.drawable.ic_launcher_foreground)

@@ -48,7 +48,13 @@ data class ModelCatalog(
     fun profileById(profileId: String): LanguageProfile? = languageProfiles.firstOrNull { it.id == profileId }
 
     companion object {
-        fun default(): ModelCatalog = ModelCatalog(
+        // The catalog is a constant; build it once per process instead of on
+        // every call (callers include recomposing settings screens).
+        private val defaultCatalog: ModelCatalog by lazy { buildDefault() }
+
+        fun default(): ModelCatalog = defaultCatalog
+
+        private fun buildDefault(): ModelCatalog = ModelCatalog(
             languageProfiles = listOf(
                 LanguageProfile(
                     id = "da-multilingual",
