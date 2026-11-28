@@ -6,8 +6,6 @@ object RecordingSessionLifecycle {
         StopServiceNow(shouldStopServiceImmediately = true),
     }
 
-    val shouldBroadcastProcessingFalseOnTerminalState: Boolean = true
-
     fun stopIntentAction(hasRunningWorker: Boolean): StopIntentAction = if (hasRunningWorker) {
         StopIntentAction.SignalWorkerAndKeepServiceAlive
     } else {

@@ -21,9 +21,4 @@ class RecordingSessionLifecycleTest {
         assertEquals(RecordingSessionLifecycle.StopIntentAction.StopServiceNow, action)
         assertTrue(action.shouldStopServiceImmediately)
     }
-
-    @Test
-    fun terminalStateAlwaysClearsProcessingOverlay() {
-        assertTrue(RecordingSessionLifecycle.shouldBroadcastProcessingFalseOnTerminalState)
-    }
 }

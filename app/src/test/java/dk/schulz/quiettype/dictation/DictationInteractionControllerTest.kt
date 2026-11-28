@@ -2,15 +2,9 @@ package dk.schulz.quiettype.dictation
 
 import dk.schulz.quiettype.settings.DictationInteraction
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class DictationInteractionControllerTest {
-    @Test
-    fun permissionGrantDoesNotStartMicrophoneCapture() {
-        assertFalse(DictationInteractionController.shouldStartOnPermissionGrant())
-    }
-
     @Test
     fun holdToTalkStartsOnButtonDownAndStopsOnButtonUp() {
         assertEquals(

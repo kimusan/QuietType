@@ -3,7 +3,6 @@ package dk.schulz.quiettype.dictation
 import dk.schulz.quiettype.settings.DictationInteraction
 
 object DictationInteractionController {
-    fun shouldStartOnPermissionGrant(): Boolean = false
 
     fun onButtonDown(interaction: DictationInteraction, isRecording: Boolean): DictationCommand = when (interaction) {
         DictationInteraction.HoldToTalk -> if (isRecording) DictationCommand.None else DictationCommand.StartRecording
