@@ -595,6 +595,10 @@ class QuietTypeRecordingService : Service() {
             return
         }
         DictationSessionBus.publish(DictationSessionEvent.FinalTranscript(clean))
+        // Every success path ends with a terminal event: observers that set
+        // state optimistically (the overlay's "Thinking") must be able to
+        // rely on one arriving even when the transcript itself is blank-free.
+        DictationSessionBus.publish(DictationSessionEvent.SessionEnded)
     }
 
     private fun broadcastLiveTranscript(transcript: String) {

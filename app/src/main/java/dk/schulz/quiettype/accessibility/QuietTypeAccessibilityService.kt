@@ -48,6 +48,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import java.util.concurrent.Executors
 
 class QuietTypeAccessibilityService : AccessibilityService() {
     private val graph: AppGraph get() = (application as QuietTypeApplication).graph
@@ -76,6 +77,14 @@ class QuietTypeAccessibilityService : AccessibilityService() {
     // Packages already offered the keyboard switch after an insertion
     // failure; in-memory so the offer re-appears after a service restart.
     private val imeSwitchOfferedPackages = mutableSetOf<String>()
+    // All field writes (insert attempts, read-back polls, discard restores)
+    // run serialized on this thread. The session bus delivers on the main
+    // thread, where a read-back taken in the same stack as the insert is
+    // stale by construction for async editors (Compose updates its
+    // semantics text only after recomposition, which cannot happen
+    // mid-stack) — from here the settle poll can sleep between samples and
+    // let the target app's main thread recompose.
+    private val insertionExecutor = Executors.newSingleThreadExecutor()
     private val overlayController: OverlayViewController by lazy {
         OverlayViewController(
             context = this,
@@ -108,13 +117,33 @@ class QuietTypeAccessibilityService : AccessibilityService() {
             post = { runnable, delayMs -> mainHandler.postDelayed(runnable, delayMs) },
             cancel = { runnable -> mainHandler.removeCallbacks(runnable) },
             insert = { text ->
-                // Snapshots bracket every live insert so a discarded session
-                // can restore exactly the pre-session field text.
-                if (liveSessionStartFieldText == null) {
-                    liveSessionStartFieldText = currentFocusedFieldText()
+                // Serialized with every other field write: a queued live
+                // insert must land before a discard's restore and before the
+                // final insert, and the generation guard keeps a straggler
+                // from a finished session from polluting the next session's
+                // discard snapshots.
+                val generation = liveInsertGeneration
+                insertionExecutor.execute {
+                    if (generation != liveInsertGeneration) {
+                        // The session ended while this insert was queued.
+                        // Still insert — a committed word is never lost —
+                        // but leave the new session's snapshots alone.
+                        val attempt = verifiedInsertAttempt(text)
+                        mainHandler.post { handleInsertAttempt(attempt, text, recordHistory = false) }
+                        return@execute
+                    }
+                    // Snapshots bracket every live insert so a discarded
+                    // session can restore exactly the pre-session field text.
+                    if (liveSessionStartFieldText == null) {
+                        liveSessionStartFieldText = currentFocusedFieldText()
+                    }
+                    val preInsertText = currentFocusedFieldText()
+                    val attempt = verifiedInsertAttempt(text)
+                    if (generation == liveInsertGeneration) {
+                        liveLastFieldText = readSettledFocusedFieldText(before = preInsertText)
+                    }
+                    mainHandler.post { handleInsertAttempt(attempt, text, recordHistory = false) }
                 }
-                insertTranscriptIntoFocusedField(text, recordHistory = false)
-                liveLastFieldText = currentFocusedFieldText()
             },
         )
     }
@@ -122,8 +151,15 @@ class QuietTypeAccessibilityService : AccessibilityService() {
     // most recent one; reset on SessionStarted. A discard restores the start
     // snapshot only while the field still equals the last snapshot — any
     // user edit in between means the text is no longer ours to rewrite.
+    // Volatile: written on the insertion executor, reset on the main thread.
+    @Volatile
     private var liveSessionStartFieldText: String? = null
+    @Volatile
     private var liveLastFieldText: String? = null
+    // Bumped on every SessionStarted; live-insert tasks capture it at enqueue
+    // time to know whether their session is still the current one.
+    @Volatile
+    private var liveInsertGeneration: Int = 0
 
     private fun currentFocusedFieldText(): String? {
         val focusedNode = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return null
@@ -134,20 +170,69 @@ class QuietTypeAccessibilityService : AccessibilityService() {
         }
     }
 
+    /**
+     * Field text after a write, waiting briefly for async editors to publish
+     * it — the same staleness the insertion read-back settles for. Runs on
+     * the insertion executor only (it sleeps between samples).
+     */
+    private fun readSettledFocusedFieldText(before: String?): String? {
+        var sample = currentFocusedFieldText()
+        var attempts = 0
+        while (before != null && sample == before && attempts < ReadbackSettlePolicy.MaxSettleSamples) {
+            runCatching { Thread.sleep(ReadbackSettlePolicy.SettleSampleIntervalMs) }
+            sample = currentFocusedFieldText()
+            attempts++
+        }
+        return sample
+    }
+
     // Origin of the in-flight session; only the surface that started a
     // dictation may insert its text. An IME session (the QuietType keyboard
     // commits through its InputConnection) must not be double-inserted here,
-    // and its live text must not be coalesced into the field either.
+    // and its live text must not be coalesced into the field either. Cleared
+    // on every terminal event: a stale Ime origin must not swallow the
+    // SessionFailed of a later overlay start that failed before publishing
+    // SessionStarted (mic open failure, model not ready) — that left the
+    // overlay stuck in its optimistic state.
     private var sessionOrigin: DictationOrigin? = null
+
+    // Self-heal for the overlay's optimistic states. The overlay shows
+    // "Listening" the moment the start intent is sent and "Thinking" the
+    // moment stop is requested, before any session event confirms either —
+    // if the recording service dies mid-decode (Parakeet-class RAM pressure)
+    // or wedges in native code, no event ever corrects those flags. The
+    // watchdog re-arms at each session milestone and is cancelled by every
+    // terminal event; recording is capped at 60 s, so the timeouts are
+    // comfortably above any legitimate session.
+    private val sessionWatchdogRunnable = Runnable {
+        if (!isDictationRecording && !isDictationProcessing) return@Runnable
+        isDictationRecording = false
+        isDictationProcessing = false
+        vibrateFeedback(success = false)
+        showToast(getString(R.string.dictation_watchdog_recovered))
+        reconcileOverlayVisibility()
+    }
+
+    private fun armSessionWatchdog(timeoutMs: Long) {
+        mainHandler.removeCallbacks(sessionWatchdogRunnable)
+        mainHandler.postDelayed(sessionWatchdogRunnable, timeoutMs)
+    }
+
+    private fun cancelSessionWatchdog() {
+        mainHandler.removeCallbacks(sessionWatchdogRunnable)
+    }
 
     private val sessionEventListener: (DictationSessionEvent) -> Unit = { event ->
         when (event) {
             is DictationSessionEvent.SessionStarted -> {
                 sessionOrigin = event.origin
+                liveInsertGeneration++
                 isDictationRecording = event.origin != DictationOrigin.Ime
                 isDictationProcessing = false
                 liveSessionStartFieldText = null
                 liveLastFieldText = null
+                cancelSessionWatchdog()
+                armSessionWatchdog(SessionWatchdogListeningMs)
                 keepActiveOverlayVisible()
             }
             is DictationSessionEvent.SessionDiscarded -> {
@@ -156,11 +241,16 @@ class QuietTypeAccessibilityService : AccessibilityService() {
                     isDictationProcessing = false
                     // The pending coalesced text is part of what was discarded.
                     liveInsertCoalescer.discard()
-                    restoreFieldBeforeLiveInserts()
+                    // On the insertion thread, behind any live insert still
+                    // queued — a restore that ran first would be overwritten
+                    // by the straggler insert and resurrect discarded text.
+                    insertionExecutor.execute { restoreFieldBeforeLiveInserts() }
                     vibrateFeedback(success = false)
                     showToast(getString(R.string.dictation_discarded))
                 }
-                keepActiveOverlayVisible()
+                sessionOrigin = null
+                cancelSessionWatchdog()
+                reconcileOverlayVisibility()
             }
             is DictationSessionEvent.SessionFailed -> {
                 if (sessionOrigin != DictationOrigin.Ime) {
@@ -169,21 +259,28 @@ class QuietTypeAccessibilityService : AccessibilityService() {
                     liveInsertCoalescer.flushNow()
                     isDictationRecording = false
                     isDictationProcessing = false
-                    keepActiveOverlayVisible()
                     vibrateFeedback(success = false)
                     showToast(event.reason)
                 }
+                sessionOrigin = null
+                cancelSessionWatchdog()
+                reconcileOverlayVisibility()
             }
             is DictationSessionEvent.ProcessingStateChanged -> {
                 if (sessionOrigin != DictationOrigin.Ime) {
                     isDictationProcessing = event.isProcessing
+                    if (event.isProcessing) {
+                        armSessionWatchdog(SessionWatchdogProcessingMs)
+                    } else {
+                        cancelSessionWatchdog()
+                    }
                     keepActiveOverlayVisible()
                 }
             }
             is DictationSessionEvent.FinalTranscript -> {
                 if (sessionOrigin != DictationOrigin.Ime) {
                     isDictationProcessing = false
-                    keepActiveOverlayVisible()
+                    cancelSessionWatchdog()
                     // Order matters: coalesced live text precedes the final delta.
                     liveInsertCoalescer.flushNow()
                     insertTranscriptIntoFocusedField(event.transcript, recordHistory = true)
@@ -201,8 +298,10 @@ class QuietTypeAccessibilityService : AccessibilityService() {
                     liveInsertCoalescer.flushNow()
                     isDictationRecording = false
                     isDictationProcessing = false
-                    keepActiveOverlayVisible()
                 }
+                sessionOrigin = null
+                cancelSessionWatchdog()
+                reconcileOverlayVisibility()
             }
         }
     }
@@ -269,6 +368,7 @@ class QuietTypeAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         serviceScope.cancel()
+        insertionExecutor.shutdownNow()
         hideOverlay()
         stopDictationRecording()
         liveInsertCoalescer.discard()
@@ -308,6 +408,22 @@ class QuietTypeAccessibilityService : AccessibilityService() {
     private fun keepActiveOverlayVisible() {
         if (lastDetection != null) {
             overlayController.updateIfAttached()
+        }
+    }
+
+    /**
+     * Terminal session events re-evaluate whether the overlay still belongs.
+     * During recording/processing the overlay deliberately survives focus
+     * loss (the user should see the state and the transcript still needs a
+     * destination), so without this check it would keep lingering — stuck at
+     * "Thinking" when the session state was never corrected, or idling over
+     * an app the user has long left.
+     */
+    private fun reconcileOverlayVisibility() {
+        if (lastDetection?.shouldShowOverlay == true) {
+            keepActiveOverlayVisible()
+        } else {
+            hideOverlay(stopRecording = false)
         }
     }
 
@@ -494,20 +610,64 @@ class QuietTypeAccessibilityService : AccessibilityService() {
         data object Failed : InsertAttempt
     }
 
+    /** One raw attempt plus the field text it was computed against. */
+    private data class InsertOutcome(
+        val attempt: InsertAttempt,
+        val existingText: String,
+    )
+
     private fun insertTranscriptIntoFocusedField(transcript: String, recordHistory: Boolean) {
-        var attempt = attemptInsertIntoFocusedField(transcript)
-        if (attempt == InsertAttempt.Failed ||
-            attempt == InsertAttempt.Readback(InsertionReadback.FieldUnchanged)
-        ) {
-            // Nothing landed: one retry on a fresh node. The first node may
-            // have been stale (focus moved during the final decode), the
-            // field may have refused the first action, or the read-back
-            // showed an unchanged field — all cases where a second attempt
-            // cannot duplicate text. An ambiguous read-back (field changed
-            // but without the transcript) is NOT retried for exactly that
-            // reason.
-            attempt = attemptInsertIntoFocusedField(transcript)
+        insertionExecutor.execute {
+            val attempt = verifiedInsertAttempt(transcript)
+            mainHandler.post { handleInsertAttempt(attempt, transcript, recordHistory) }
         }
+    }
+
+    /**
+     * Attempts the insertion on the caller's thread (the insertion executor —
+     * never the main thread) and applies the settle policy to the read-back:
+     * async editors publish the written text only after a frame, so a first
+     * "unchanged" verdict is re-sampled before it is believed. One retry on a
+     * fresh node remains, but only after the settle window confirmed the
+     * insert really did not land.
+     */
+    private fun verifiedInsertAttempt(transcript: String): InsertAttempt {
+        val first = settleReadback(attemptInsertIntoFocusedField(transcript), transcript)
+        if (first.attempt == InsertAttempt.Failed ||
+            first.attempt == InsertAttempt.Readback(InsertionReadback.FieldUnchanged)
+        ) {
+            // Nothing landed even after settling: one retry on a fresh node.
+            // The first node may have been stale (focus moved during the
+            // final decode) or the field refused the action — cases where a
+            // second attempt cannot duplicate text. An ambiguous read-back
+            // (field changed but without the transcript) is NOT retried for
+            // exactly that reason.
+            return settleReadback(attemptInsertIntoFocusedField(transcript), transcript).attempt
+        }
+        return first.attempt
+    }
+
+    private fun settleReadback(outcome: InsertOutcome, transcript: String): InsertOutcome {
+        var attempt = outcome.attempt
+        var samples = 1
+        var lastSample: String? = null
+        while (attempt == InsertAttempt.Readback(InsertionReadback.FieldUnchanged) &&
+            samples < ReadbackSettlePolicy.MaxSettleSamples
+        ) {
+            runCatching { Thread.sleep(ReadbackSettlePolicy.SettleSampleIntervalMs) }
+            lastSample = readBackFocusedFieldText()
+            ReadbackSettlePolicy.sampleVerdict(outcome.existingText, lastSample, transcript)?.let { verdict ->
+                attempt = InsertAttempt.Readback(verdict)
+            }
+            samples++
+        }
+        if (attempt == InsertAttempt.Readback(InsertionReadback.FieldUnchanged)) {
+            attempt = InsertAttempt.Readback(ReadbackSettlePolicy.exhaustedVerdict(lastSample))
+        }
+        return outcome.copy(attempt = attempt)
+    }
+
+    private fun handleInsertAttempt(attempt: InsertAttempt, transcript: String, recordHistory: Boolean) {
         when (attempt) {
             is InsertAttempt.Readback -> when (attempt.value) {
                 InsertionReadback.Inserted -> {
@@ -540,9 +700,9 @@ class QuietTypeAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun attemptInsertIntoFocusedField(transcript: String): InsertAttempt {
+    private fun attemptInsertIntoFocusedField(transcript: String): InsertOutcome {
         val focusedNode = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-            ?: return InsertAttempt.Failed
+            ?: return InsertOutcome(InsertAttempt.Failed, existingText = "")
 
         try {
             val snapshot = focusedNode.toFocusedFieldSnapshot(
@@ -561,7 +721,7 @@ class QuietTypeAccessibilityService : AccessibilityService() {
                 ),
             )
             if (!draft.canInsert) {
-                return InsertAttempt.Blocked(draft.blockReason)
+                return InsertOutcome(InsertAttempt.Blocked(draft.blockReason), existingText)
             }
 
             val arguments = Bundle().apply {
@@ -571,7 +731,7 @@ class QuietTypeAccessibilityService : AccessibilityService() {
                 )
             }
             if (!focusedNode.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, arguments)) {
-                return InsertAttempt.Failed
+                return InsertOutcome(InsertAttempt.Failed, existingText)
             }
             draft.cursorPosition?.let { cursor ->
                 val selectionArguments = Bundle().apply {
@@ -583,15 +743,15 @@ class QuietTypeAccessibilityService : AccessibilityService() {
 
             // Verify by reading the field back: performAction returning true
             // does not mean the text actually landed (stale node, lying
-            // webview, input filter). An unreadable field is treated as
-            // ambiguous — no retry, straight to the clipboard.
+            // webview, input filter). This first read-back is single-shot;
+            // async editors that have not applied the write yet are handled
+            // by the settle loop in verifiedInsertAttempt. An unreadable
+            // field is treated as ambiguous — no retry, straight to the
+            // clipboard.
             val readbackText = readBackFocusedFieldText()
-            val readback = if (readbackText == null) {
-                InsertionReadback.ChangedWithoutTranscript
-            } else {
-                InsertionReadbackVerifier.check(existingText, readbackText, transcript)
-            }
-            return InsertAttempt.Readback(readback)
+            val readback = ReadbackSettlePolicy.sampleVerdict(existingText, readbackText, transcript)
+                ?: ReadbackSettlePolicy.exhaustedVerdict(readbackText)
+            return InsertOutcome(InsertAttempt.Readback(readback), existingText)
         } finally {
             focusedNode.recycle()
         }
@@ -653,6 +813,10 @@ class QuietTypeAccessibilityService : AccessibilityService() {
                 }
             }
             .create()
+        // A service has no Activity window to attach to; without the
+        // accessibility overlay type the show() call throws BadTokenException
+        // (previously swallowed, so the offer could never appear).
+        dialog.window?.setType(WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY)
         runCatching { dialog.show() }
     }
 
@@ -762,6 +926,11 @@ class QuietTypeAccessibilityService : AccessibilityService() {
         }.onSuccess {
             isDictationRecording = true
             isDictationProcessing = false
+            // Optimistic state: if no SessionStarted ever arrives (service
+            // died, start silently ignored because a worker was still busy)
+            // the watchdog resets the overlay instead of leaving it at
+            // "Listening" forever.
+            armSessionWatchdog(SessionWatchdogListeningMs)
             vibrateFeedback(success = true)
             keepActiveOverlayVisible()
         }.onFailure { error ->
@@ -781,6 +950,13 @@ class QuietTypeAccessibilityService : AccessibilityService() {
         runCatching { startService(QuietTypeRecordingService.stopIntent(this)) }
         isDictationRecording = false
         isDictationProcessing = QuietTypeAccessibilityPresentation.stateAfterStopRequested(wasRecording) == OverlayDictationState.Processing
+        // Optimistic "Thinking": the real clear comes from the session's
+        // terminal events; if the recording service dies mid-decode and none
+        // ever arrive, the watchdog recovers the overlay instead of pinning
+        // it at "Thinking" (the recurring device report).
+        if (isDictationProcessing) {
+            armSessionWatchdog(SessionWatchdogProcessingMs)
+        }
         if (wasRecording) vibrateFeedback(success = true)
         keepActiveOverlayVisible()
     }
@@ -882,6 +1058,11 @@ class QuietTypeAccessibilityService : AccessibilityService() {
     companion object {
         private const val ServiceChannelId = "quiettype_accessibility"
         private const val ServiceNotificationId = 2001
+        // Comfortably above any legitimate session: recording is capped at
+        // 60 s, the final decode of that much audio is far shorter, and a
+        // SessionStarted arrives within ~1 s of the start intent.
+        private const val SessionWatchdogListeningMs = 90_000L
+        private const val SessionWatchdogProcessingMs = 60_000L
 
         @ColorInt
         private fun overlayColorFor(state: OverlayDictationState, preset: OverlayColorPreset): Int = when (state) {

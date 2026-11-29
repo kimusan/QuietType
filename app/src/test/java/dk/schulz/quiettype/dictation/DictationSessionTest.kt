@@ -70,6 +70,24 @@ class DictationSessionTest {
     }
 
     @Test
+    fun sessionEndedAfterFinalTranscriptKeepsTheTranscriptAndClearsState() {
+        // The recording service now always follows FinalTranscript with
+        // SessionEnded so every success path ends in a terminal event; the
+        // reducer must treat the pair idempotently.
+        val recording = idle()
+            .applyEvent(DictationSessionEvent.SessionStarted("Parakeet"))
+            .applyEvent(DictationSessionEvent.ProcessingStateChanged(isProcessing = true))
+
+        val result = recording
+            .applyEvent(DictationSessionEvent.FinalTranscript("hello QuietType"))
+            .applyEvent(DictationSessionEvent.SessionEnded)
+
+        assertFalse(result.isRecording)
+        assertFalse(result.isProcessing)
+        assertEquals("hello QuietType", result.latestFinalTranscript)
+    }
+
+    @Test
     fun sessionDiscardedClearsStateAndPartialWithoutErrorOrTranscript() {
         val recording = idle()
             .applyEvent(DictationSessionEvent.SessionStarted("Parakeet"))

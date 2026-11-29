@@ -97,6 +97,7 @@
     <string name="dictation_notification_discard">Discard</string>
     <string name="dictation_status_discarding">Discarding dictation…</string>
     <string name="dictation_discarded">Dictation discarded — nothing was kept.</string>
+    <string name="dictation_watchdog_recovered">Dictation ended without a result.</string>
     <string name="overlay_discard_hint">Release to discard</string>
     <string name="ime_name">QuietType voice keyboard</string>
     <string name="ime_mic_label">⏺ Dictate</string>
