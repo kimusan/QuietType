@@ -34,7 +34,11 @@ class LiveTranscriptSegmenter {
             lastCommittedChar!!.isSentenceTerminal()
         val raw = text.substring(committedLength, end)
         committedLength = end
-        val segment = normalizeWhitespace(raw)
+        // Voice punctuation maps before the all-caps normalization so the
+        // command words themselves can be all caps, and so
+        // [lastCommittedChar] reflects the mapped punctuation — the next
+        // segment after "…punktum" is a sentence start.
+        val segment = VoicePunctuation.apply(normalizeWhitespace(raw))
         if (segment.isNotEmpty()) lastCommittedChar = segment.last()
         return normalizeAsrText(segment, startsSentence)
             .takeIf { it.isNotBlank() || it.contains('\n') }

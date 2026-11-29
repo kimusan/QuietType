@@ -278,7 +278,9 @@ class QuietTypeRecordingService : Service() {
             when {
                 finalDelta != null -> broadcastFinalTranscript(finalDelta)
                 liveTracker != null -> DictationSessionBus.publish(DictationSessionEvent.SessionEnded)
-                else -> broadcastFinalTranscript(finalTranscript)
+                // Live insertion off: the whole-session transcript never went
+                // through the segmenter, so the voice commands map here.
+                else -> broadcastFinalTranscript(VoicePunctuation.apply(finalTranscript))
             }
         } catch (error: Throwable) {
             sessionFailed = true
@@ -385,7 +387,10 @@ class QuietTypeRecordingService : Service() {
             // service is stopped, which also restarts the accessibility overlay. Use
             // the last stable partial result until the runtime path is hardened enough
             // for near-real-time partial insertion.
-            val finalText = liveSegmenter?.remainingSegment(lastText) ?: lastText
+            val finalText = liveSegmenter?.remainingSegment(lastText)
+                // No live insertion: the raw last partial never went through
+                // the segmenter, so map voice commands here.
+                ?: VoicePunctuation.apply(lastText)
             broadcastFinalTranscript(finalText)
         } catch (error: Throwable) {
             sessionFailed = true

@@ -89,4 +89,40 @@ class LiveTranscriptSegmenterTest {
 
         assertEquals("hello\n", segmenter.nextStableSegment("hello \n today"))
     }
+
+    @Test
+    fun voiceCommandInAStableSegmentMapsToPunctuation() {
+        val segmenter = LiveTranscriptSegmenter()
+
+        // Mixed-case segment: the command maps but the first letter is not
+        // capitalized (the transcript may append mid-sentence).
+        assertEquals("hej, med", segmenter.nextStableSegment("hej komma med dig "))
+        assertEquals("dig", segmenter.remainingSegment("hej komma med dig "))
+    }
+
+    @Test
+    fun mappedPeriodStartsANewSentenceForTheNextSegment() {
+        val segmenter = LiveTranscriptSegmenter()
+
+        // "PUNKTUM" ends the first segment as a mapped period; the next
+        // segment is a sentence start and gets all-caps formatting.
+        assertEquals("Første.", segmenter.nextStableSegment("FØRSTE PUNKTUM SEJ "))
+        assertEquals("Sej", segmenter.nextStableSegment("FØRSTE PUNKTUM SEJ SAG"))
+    }
+
+    @Test
+    fun allCapsSegmentCapitalizesAfterMappedTerminalsInsideIt() {
+        val segmenter = LiveTranscriptSegmenter()
+
+        // Force-commit path: internal mapped terminals format like native
+        // ones.
+        assertEquals("Hello world. Today", segmenter.remainingSegment("HELLO WORLD PUNKTUM TODAY"))
+    }
+
+    @Test
+    fun mappedNewlineBehavesLikeANativeNewline() {
+        val segmenter = LiveTranscriptSegmenter()
+
+        assertEquals("hello\nToday", segmenter.remainingSegment("hello new line today"))
+    }
 }
