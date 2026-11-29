@@ -90,11 +90,10 @@ data class OnboardingFlow(
         } else {
             R.string.onboarding_block_microphone
         }
-        OnboardingStepId.OfflineModel -> if (status.isSelectedModelReady) {
-            null
-        } else {
-            R.string.onboarding_block_model
-        }
+        // The model download is intentionally NOT a gate: a 465 MB fetch must
+        // not block finishing setup. The user can download from the Models
+        // tab at any time; dictation prompts until a model is prepared.
+        OnboardingStepId.OfflineModel -> null
         else -> null
     }
 

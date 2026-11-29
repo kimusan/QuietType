@@ -3,6 +3,7 @@ package dk.schulz.quiettype.onboarding
 import dk.schulz.quiettype.R
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -82,7 +83,9 @@ class OnboardingFlowTest {
 
         assertFalse(flow.canContinueFrom(flow.indexOf(OnboardingStepId.InteractionMode), missingAll))
         assertFalse(flow.canContinueFrom(flow.indexOf(OnboardingStepId.Microphone), missingAll))
-        assertFalse(flow.canContinueFrom(flow.indexOf(OnboardingStepId.OfflineModel), missingAll))
+        // The model download is a "set up later" step by design: a
+        // multi-hundred-MB fetch must never block finishing setup.
+        assertTrue(flow.canContinueFrom(flow.indexOf(OnboardingStepId.OfflineModel), missingAll))
         assertTrue(flow.canContinueFrom(flow.indexOf(OnboardingStepId.InteractionMode), completeAll))
         assertTrue(flow.canContinueFrom(flow.indexOf(OnboardingStepId.Microphone), completeAll))
         assertTrue(flow.canContinueFrom(flow.indexOf(OnboardingStepId.OfflineModel), completeAll))
@@ -99,7 +102,8 @@ class OnboardingFlowTest {
 
         assertEquals(R.string.onboarding_block_accessibility, flow.blockedReason(flow.indexOf(OnboardingStepId.InteractionMode), status))
         assertEquals(R.string.onboarding_block_microphone, flow.blockedReason(flow.indexOf(OnboardingStepId.Microphone), status))
-        assertEquals(R.string.onboarding_block_model, flow.blockedReason(flow.indexOf(OnboardingStepId.OfflineModel), status))
+        // The model step never blocks; it guides to Models instead.
+        assertNull(flow.blockedReason(flow.indexOf(OnboardingStepId.OfflineModel), status))
     }
 
 }

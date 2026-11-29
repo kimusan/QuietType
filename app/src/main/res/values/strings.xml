@@ -21,7 +21,7 @@
     <string name="onboarding_microphone_body">QuietType asks for microphone access only when you explicitly tap this step. Audio capture is local and starts later only while you hold or toggle the floating dictation button.</string>
     <string name="onboarding_action_allow_microphone">Allow microphone</string>
     <string name="onboarding_model_title">Choose an offline model.</string>
-    <string name="onboarding_model_body">QuietType defaults to a multilingual Parakeet model that also covers Danish. Open Models to review language coverage, size, license notes, and checksum before downloading.</string>
+    <string name="onboarding_model_body">QuietType defaults to a multilingual Parakeet model that also covers Danish. Open Models to review language coverage, size, license notes, and checksum before downloading — or finish setup now and download a model later from the Models tab. Dictation needs a prepared model.</string>
     <string name="onboarding_model_primary">Finish setup</string>
     <string name="onboarding_action_open_models">Open Models</string>
     <string name="onboarding_status_accessibility_enabled">Accessibility already enabled</string>
@@ -29,7 +29,6 @@
     <string name="onboarding_status_model_ready">Model ready</string>
     <string name="onboarding_block_accessibility">Enable QuietType in Android Accessibility settings before continuing.</string>
     <string name="onboarding_block_microphone">Allow microphone access before continuing.</string>
-    <string name="onboarding_block_model">Download and prepare a dictation model before finishing setup.</string>
     <string name="onboarding_help_accessibility">Android will open system settings. Choose QuietType, enable the service, then return here and use the Settings screen test field to see the real floating button.</string>
     <string name="onboarding_help_microphone">Android will show the microphone permission dialog now. Accepting it only grants access; QuietType uses the microphone later when you hold or toggle the floating dictation button.</string>
     <string name="onboarding_help_models">The Models screen shows the default multilingual Parakeet model, checksum, size, and download action. Verified sherpa archives are unpacked into private runtime files and marked prepared for offline dictation.</string>
@@ -186,6 +185,7 @@
     <string name="models_download_progress_preparing">Download progress: preparing model for offline use…</string>
     <string name="models_custom_title">Custom speech models</string>
     <string name="models_summary_line">%1$s · %2$s · ~%3$d MB</string>
+    <string name="models_license_line">License: %1$s — %2$s</string>
     <string name="models_chip_selected">Selected</string>
     <string name="models_select">Select</string>
     <string name="models_busy">Busy</string>
