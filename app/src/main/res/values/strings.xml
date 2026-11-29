@@ -128,6 +128,8 @@
     <string name="settings_tap_to_toggle_body">Off means hold-to-talk. The choice applies immediately to the floating dictation button.</string>
     <string name="settings_live_insertion_title">Experimental live insertion</string>
     <string name="settings_live_insertion_body">Insert stable words or phrases while QuietType is still listening. Experimental: streaming models and chunked offline Danish models now emit stable local deltas before stop.</string>
+    <string name="settings_silence_auto_stop_title">Stop after silence</string>
+    <string name="settings_silence_auto_stop_body">Toggle dictation stops by itself a couple of seconds after you stop speaking, and ambient recording without any speech ends after ten seconds.</string>
     <string name="settings_whisper_language_title">Preferred Whisper language</string>
     <string name="settings_whisper_language_body">Whisper can bias recognition toward a language for short utterances. Automatic keeps multilingual detection on.</string>
     <string name="settings_fix_model_title">Fix text model</string>

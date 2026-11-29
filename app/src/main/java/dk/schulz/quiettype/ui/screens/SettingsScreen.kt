@@ -86,6 +86,16 @@ internal fun QuietTypeSettingsScreen(
                 onSettingsChange(appSettings.copy(liveSentenceInsertionEnabled = enabled))
             },
         )
+        if (appSettings.dictationInteraction == DictationInteraction.TapToToggle) {
+            SettingSwitchCard(
+                title = stringResource(R.string.settings_silence_auto_stop_title),
+                body = stringResource(R.string.settings_silence_auto_stop_body),
+                checked = appSettings.silenceAutoStopEnabled,
+                onCheckedChange = { enabled ->
+                    onSettingsChange(appSettings.copy(silenceAutoStopEnabled = enabled))
+                },
+            )
+        }
         val selectedVoiceModel = ModelCatalogState.default().catalog.modelById(appSettings.selectedModelId)
         if (selectedVoiceModel?.runtime?.kind == ModelRuntimeKind.SherpaOnnxOfflineWhisper) {
             SettingsSectionCard(title = stringResource(R.string.settings_whisper_language_title)) {

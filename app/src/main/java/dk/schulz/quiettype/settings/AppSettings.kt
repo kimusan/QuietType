@@ -36,6 +36,7 @@ data class AppSettings(
     val localDictationOnly: Boolean,
     val transcriptHistoryEnabled: Boolean,
     val liveSentenceInsertionEnabled: Boolean,
+    val silenceAutoStopEnabled: Boolean,
     val correctionModelEnabled: Boolean,
     val selectedCorrectionModelId: String,
     val downloadedCorrectionModelIds: Set<String>,
@@ -62,6 +63,7 @@ data class AppSettings(
             localDictationOnly = true,
             transcriptHistoryEnabled = false,
             liveSentenceInsertionEnabled = true,
+            silenceAutoStopEnabled = true,
             correctionModelEnabled = false,
             selectedCorrectionModelId = CorrectionModelCatalog.default().defaultModel.id,
             downloadedCorrectionModelIds = emptySet(),
@@ -86,6 +88,7 @@ object AppSettingsCodec {
         AppSettingsKeys.LocalDictationOnly to settings.localDictationOnly.toString(),
         AppSettingsKeys.TranscriptHistoryEnabled to settings.transcriptHistoryEnabled.toString(),
         AppSettingsKeys.LiveSentenceInsertionEnabled to settings.liveSentenceInsertionEnabled.toString(),
+        AppSettingsKeys.SilenceAutoStopEnabled to settings.silenceAutoStopEnabled.toString(),
         AppSettingsKeys.CorrectionModelEnabled to settings.correctionModelEnabled.toString(),
         AppSettingsKeys.SelectedCorrectionModelId to settings.selectedCorrectionModelId,
         AppSettingsKeys.DownloadedCorrectionModelIds to settings.downloadedCorrectionModelIds.sorted().joinToString(","),
@@ -114,6 +117,8 @@ object AppSettingsCodec {
                 ?: defaults.transcriptHistoryEnabled,
             liveSentenceInsertionEnabled = values[AppSettingsKeys.LiveSentenceInsertionEnabled]?.toBooleanStrictOrNull()
                 ?: defaults.liveSentenceInsertionEnabled,
+            silenceAutoStopEnabled = values[AppSettingsKeys.SilenceAutoStopEnabled]?.toBooleanStrictOrNull()
+                ?: defaults.silenceAutoStopEnabled,
             correctionModelEnabled = values[AppSettingsKeys.CorrectionModelEnabled]?.toBooleanStrictOrNull()
                 ?: defaults.correctionModelEnabled,
             selectedCorrectionModelId = values[AppSettingsKeys.SelectedCorrectionModelId]

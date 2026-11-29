@@ -16,6 +16,7 @@ class AppSettingsTest {
         assertTrue(settings.localDictationOnly)
         assertFalse(settings.transcriptHistoryEnabled)
         assertTrue(settings.liveSentenceInsertionEnabled)
+        assertTrue(settings.silenceAutoStopEnabled)
         assertFalse(settings.correctionModelEnabled)
         assertEquals("deterministic-cleanup", settings.selectedCorrectionModelId)
         assertTrue(settings.downloadedCorrectionModelIds.isEmpty())
@@ -45,6 +46,7 @@ class AppSettingsTest {
             localDictationOnly = true,
             transcriptHistoryEnabled = false,
             liveSentenceInsertionEnabled = true,
+            silenceAutoStopEnabled = false,
             correctionModelEnabled = true,
             selectedCorrectionModelId = "smollm2-360m-instruct-q4-k-m",
             downloadedCorrectionModelIds = setOf("smollm2-360m-instruct-q4-k-m"),

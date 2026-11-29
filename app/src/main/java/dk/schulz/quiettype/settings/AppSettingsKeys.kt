@@ -12,6 +12,7 @@ internal object AppSettingsKeys {
     const val LocalDictationOnly = "localDictationOnly"
     const val TranscriptHistoryEnabled = "transcriptHistoryEnabled"
     const val LiveSentenceInsertionEnabled = "liveSentenceInsertionEnabled"
+    const val SilenceAutoStopEnabled = "silenceAutoStopEnabled"
     const val CorrectionModelEnabled = "correctionModelEnabled"
     const val SelectedCorrectionModelId = "selectedCorrectionModelId"
     const val DownloadedCorrectionModelIds = "downloadedCorrectionModelIds"
