@@ -44,11 +44,10 @@ class RecognizerResidencyTest {
     }
 
     @Test
-    fun retainThenAcquireWithSameKeyReturnsRecognizerAndCancelsTimer() {
+    fun acquireWithSameKeyTransfersOwnershipOutOfTheCache() {
         val scheduler = FakeScheduler()
         val residency = cache(scheduler)
         val recognizer = FakeRecognizer()
-
         residency.retain("parakeet", recognizer) { (it as FakeRecognizer).release() }
         assertEquals(1, scheduler.posted.size)
 
@@ -57,6 +56,60 @@ class RecognizerResidencyTest {
         assertTrue(cached === recognizer)
         assertTrue(!cached.released)
         assertTrue(scheduler.posted.isEmpty())
+        // Ownership left the cache; until retain() puts it back, the slot is
+        // empty so a failure-path direct release cannot leave a dangling entry.
+        assertNull(residency.residentKey())
+    }
+
+    @Test
+    fun retainAfterAcquireKeepsTheSameRecognizerAliveAndResident() {
+        // The crash regression: session 2 gets a cache hit, then retains the
+        // SAME instance at session end. The old code released the stale slot
+        // unconditionally, freeing the recognizer the new slot still held;
+        // session 3 then acquired a use-after-free native object and the
+        // process died. The same instance must never be released by retain.
+        val scheduler = FakeScheduler()
+        val residency = cache(scheduler)
+        val recognizer = FakeRecognizer()
+        val releaser: (Any) -> Unit = { (it as FakeRecognizer).release() }
+        residency.retain("parakeet", recognizer, releaser)
+
+        val cached = residency.acquire("parakeet")!!
+        residency.retain("parakeet", cached, releaser)
+
+        assertTrue(!recognizer.released)
+        assertEquals("parakeet", residency.residentKey())
+        assertEquals(1, scheduler.posted.size)
+    }
+
+    @Test
+    fun failedSessionDirectReleaseAfterAcquireLeavesNoDanglingEntry() {
+        // Session 2 hits the cache and then fails: the service releases the
+        // recognizer directly. The cache must not hand the freed object to a
+        // later session.
+        val scheduler = FakeScheduler()
+        val residency = cache(scheduler)
+        val recognizer = FakeRecognizer()
+        residency.retain("parakeet", recognizer) { (it as FakeRecognizer).release() }
+
+        val cached = residency.acquire("parakeet") as FakeRecognizer
+        cached.release()
+
+        assertTrue(cached.released)
+        assertNull(residency.acquire("parakeet"))
+    }
+
+    @Test
+    fun retainingTheSameInstanceTwiceDoesNotReleaseIt() {
+        val scheduler = FakeScheduler()
+        val residency = cache(scheduler)
+        val recognizer = FakeRecognizer()
+        val releaser: (Any) -> Unit = { (it as FakeRecognizer).release() }
+
+        residency.retain("parakeet", recognizer, releaser)
+        residency.retain("parakeet", recognizer, releaser)
+
+        assertTrue(!recognizer.released)
         assertEquals("parakeet", residency.residentKey())
     }
 

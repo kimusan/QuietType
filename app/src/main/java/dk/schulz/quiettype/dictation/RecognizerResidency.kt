@@ -42,22 +42,27 @@ class RecognizerResidency(
 
     /**
      * Returns the resident recognizer for [key], or null when nothing (or a
-     * different key) is resident. A stale entry is released synchronously.
-     * The idle eviction timer is cancelled; [retain] reschedules it.
+     * different key) is resident. Ownership transfers OUT of the cache: the
+     * slot is emptied and the idle timer cancelled, so the caller must either
+     * [retain] the value back on success or release it directly on failure.
+     * Without this transfer, retaining the same instance after a hit would
+     * treat the previous slot as stale and release the recognizer that is
+     * still in use (a native use-after-free on the next acquire). A
+     * different-key entry is released synchronously.
      */
     fun acquire(key: String): Any? {
-        val stale = synchronized(lock) {
-            val current = slot ?: return null
-            if (current.key == key) {
-                cancelIdleEviction(current.idleEvictor)
-                return current.value
-            }
+        val current = synchronized(lock) {
+            val s = slot ?: return null
             slot = null
-            cancelIdleEviction(current.idleEvictor)
-            current
+            cancelIdleEviction(s.idleEvictor)
+            s
         }
-        stale.release()
-        return null
+        return if (current.key == key) {
+            current.value
+        } else {
+            current.release()
+            null
+        }
     }
 
     /** Stores [value] as the resident recognizer and (re)starts the idle timer. */
@@ -70,7 +75,9 @@ class RecognizerResidency(
         }
         if (stale != null) {
             cancelIdleEviction(stale.idleEvictor)
-            stale.release()
+            if (stale.value !== value) {
+                stale.release()
+            }
         }
         scheduleIdleEviction(newSlot.idleEvictor, idleEvictionMs)
     }
