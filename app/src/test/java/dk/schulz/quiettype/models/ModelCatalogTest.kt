@@ -103,6 +103,23 @@ class ModelCatalogTest {
     }
 
     @Test
+    fun catalogIncludesParakeetUltraBenchmarkCandidateWithoutChangingProfileDefaults() {
+        val catalog = ModelCatalog.default()
+        val ultra = catalog.modelById("sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8") ?: error("missing parakeet ultra")
+
+        assertEquals(ModelRuntimeKind.SherpaOnnxOfflineTransducer, ultra.runtime.kind)
+        assertEquals(
+            listOf("encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt"),
+            ultra.runtime.requiredFiles,
+        )
+        assertTrue(ultra.language.contains("Danish", ignoreCase = true))
+        assertTrue(ultra.sizeMegabytes < 600)
+        // The default flip waits for on-device benchmarks (docs/PLAN.md P2.1);
+        // Ultra must not silently become any profile's default before that.
+        assertTrue(catalog.languageProfiles.none { it.defaultModelId == ultra.id })
+    }
+
+    @Test
     fun catalogIncludesCustomWhisperSpeechModelsBackedBySherpaWhisper() {
         val catalog = ModelCatalog.default()
         val whisperTiny = catalog.modelById("whisper-cpp-ggml-tiny") ?: error("missing whisper tiny")

@@ -108,6 +108,26 @@ data class ModelCatalog(
                     ),
                 ),
                 VoiceModel(
+                    id = "sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8",
+                    name = "Parakeet TDT v3 Ultra multilingual int8",
+                    description = "Benchmark candidate: post-trained Parakeet v3 with better Danish than the current default and native punctuation and casing. Same size and languages as Parakeet TDT v3.",
+                    engine = "sherpa-onnx / NeMo Parakeet TDT 0.6B Ultra int8",
+                    language = "Bulgarian, Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek, Hungarian, Italian, Latvian, Lithuanian, Maltese, Polish, Portuguese, Romanian, Russian, Slovak, Slovenian, Spanish, Swedish, Ukrainian",
+                    sizeMegabytes = 487,
+                    license = "CC-BY-4.0 model; Apache-2.0 sherpa-onnx runtime",
+                    artifact = ModelArtifact(
+                        url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8.tar.bz2",
+                        sha256 = "d216b71d7f628b3f2f2a20ee7ead39ff0b075984959eb4bf6ddf8dc8da737c09",
+                        fileName = "sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8.tar.bz2",
+                        licenseUrl = "https://huggingface.co/moondream/parakeet-ultra",
+                    ),
+                    isOfflineCapable = true,
+                    runtime = ModelRuntime(
+                        kind = ModelRuntimeKind.SherpaOnnxOfflineTransducer,
+                        requiredFiles = listOf("encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt"),
+                    ),
+                ),
+                VoiceModel(
                     id = "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8",
                     name = "Parakeet TDT v2 English int8",
                     description = "English-only Parakeet fallback. Similar size to v3 but useful for benchmarking against the multilingual model.",
@@ -170,7 +190,7 @@ data class ModelCatalog(
                 VoiceModel(
                     id = "whisper-cpp-ggml-tiny",
                     name = "Whisper tiny multilingual",
-                    description = "Experimental custom Whisper option for short multilingual dictation tests. Uses sherpa-onnx Whisper tiny int8 on-device and supports a preferred-language hint.",
+                    description = "Legacy experimental option, kept for Custom-profile benchmarking only. Measured 132.57 mean WER on Danish (RyeAI leaderboard, 2026-11-26) — not suitable for Danish dictation. Uses sherpa-onnx Whisper tiny int8 on-device and supports a preferred-language hint.",
                     engine = "sherpa-onnx / Whisper tiny int8",
                     language = "Multilingual (Danish, English, Spanish, German, and many more)",
                     sizeMegabytes = 111,
@@ -190,7 +210,7 @@ data class ModelCatalog(
                 VoiceModel(
                     id = "whisper-cpp-ggml-base",
                     name = "Whisper base multilingual",
-                    description = "Experimental custom Whisper option with better multilingual accuracy than tiny. Uses sherpa-onnx Whisper base int8 on-device and supports a preferred-language hint.",
+                    description = "Legacy experimental option, kept for Custom-profile benchmarking only. Measured 96.57 mean WER on Danish (RyeAI leaderboard, 2026-11-26) — not suitable for Danish dictation. Uses sherpa-onnx Whisper base int8 on-device and supports a preferred-language hint.",
                     engine = "sherpa-onnx / Whisper base int8",
                     language = "Multilingual (Danish, English, Spanish, German, and many more)",
                     sizeMegabytes = 198,
