@@ -107,6 +107,56 @@ class ModelDownloadCoordinatorTest {
     }
 
     @Test
+    fun cancelAbandonsActiveDownloadAndFreesTheSingleFlightSlot() {
+        val releaseFirst = CountDownLatch(1)
+        val blockingSource = object : ArtifactByteSource {
+            override fun open(artifact: ModelArtifact): ArtifactDownloadStream = ArtifactDownloadStream(
+                inputStream = object : InputStream() {
+                    override fun read(): Int {
+                        releaseFirst.await()
+                        return -1
+                    }
+                },
+                totalBytes = 1L,
+            )
+        }
+        val coordinator = ModelDownloadCoordinator(
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+            downloadDispatcher = Dispatchers.Default,
+            mainDispatcher = inlineDispatcher,
+        )
+        val first = testDescriptor("first".encodeToByteArray(), sha256 = "deadbeef", id = "blocking-model")
+        val installer = ModelArtifactInstaller(
+            byteSource = blockingSource,
+            modelRootDirectory = temporaryFolder.newFolder(),
+        )
+        var outcomeDelivered = false
+        assertTrue(coordinator.download(first, installer, onProgress = {}, onOutcome = { outcomeDelivered = true }))
+
+        assertTrue(coordinator.cancelActiveDownload())
+        assertNull(coordinator.activeDownloadId)
+
+        // The slot is free again: a new download is accepted immediately.
+        val second = testDescriptor("second".encodeToByteArray(), sha256 = "deadbeef", id = "second-model")
+        val secondInstaller = ModelArtifactInstaller(
+            byteSource = blockingSource,
+            modelRootDirectory = temporaryFolder.newFolder(),
+        )
+        assertTrue(coordinator.download(second, secondInstaller, onProgress = {}, onOutcome = {}))
+
+        // Once unblocked, the cancelled transfer must never deliver an
+        // outcome — cancellation is the whole point of the cancel button.
+        releaseFirst.countDown()
+        Thread.sleep(300)
+        assertFalse(outcomeDelivered)
+
+        // Cancelling with nothing active is a harmless no-op.
+        releaseFirst.countDown()
+        Thread.sleep(100)
+        coordinator.cancelActiveDownload()
+    }
+
+    @Test
     fun installerFailureIsReportedAsErrorOutcome() {
         val descriptor = testDescriptor("corrupt".encodeToByteArray(), sha256 = "deadbeef")
         val coordinator = ModelDownloadCoordinator(

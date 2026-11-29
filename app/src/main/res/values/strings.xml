@@ -90,6 +90,10 @@
     <string name="dictation_status_processing">Processing QuietType dictation locally.</string>
     <string name="dictation_notification_listening">Listening locally with QuietType.</string>
     <string name="dictation_notification_stop">Stop</string>
+    <string name="models_download_cancel">Cancel download</string>
+    <string name="models_download_cancelled">Download cancelled. Nothing was installed; tap Download to start over.</string>
+    <string name="models_storage_title">Storage used</string>
+    <string name="models_storage_used_mb">Downloaded models use %1$.1f MB of device storage. This is measured on disk after extraction, not the compressed download size.</string>
     <string name="dictation_notification_title">QuietType dictation</string>
     <string name="dictation_notification_channel_name">QuietType dictation</string>
     <string name="dictation_notification_channel_description">Shows when QuietType microphone capture is active.</string>

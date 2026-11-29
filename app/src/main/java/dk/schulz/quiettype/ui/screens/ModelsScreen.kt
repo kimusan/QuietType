@@ -44,10 +44,12 @@ internal fun QuietTypeModelsScreen(
     modelCatalogState: ModelCatalogState,
     modelDownloadStatus: String?,
     modelDownloadProgress: ModelDownloadProgress?,
+    modelStorageBytes: Long,
     isModelDownloadActive: Boolean,
     onSelectModel: (String) -> Unit,
     onSelectLanguageProfile: (String) -> Unit,
     onDownloadModel: (String) -> Unit,
+    onCancelModelDownload: () -> Unit,
     onDeleteModel: (String) -> Unit,
     onSelectCorrectionModel: (String) -> Unit,
     onDeleteCorrectionModel: (String) -> Unit,
@@ -147,7 +149,23 @@ internal fun QuietTypeModelsScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary,
                 )
+                if (isModelDownloadActive) {
+                    TextButton(onClick = onCancelModelDownload) {
+                        Text(stringResource(R.string.models_download_cancel))
+                    }
+                }
             }
+        }
+        if (modelStorageBytes > 0L) {
+            // Real measured on-disk usage, not the catalog's compressed
+            // archive approximations (extraction roughly doubles a model).
+            StatusCard(
+                title = stringResource(R.string.models_storage_title),
+                body = stringResource(
+                    R.string.models_storage_used_mb,
+                    modelStorageBytes / (1024f * 1024f),
+                ),
+            )
         }
         if (modelCatalogState.isCustomModelSelection) {
             Text(

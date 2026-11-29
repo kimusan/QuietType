@@ -40,6 +40,7 @@ import dk.schulz.quiettype.models.ModelDownloadConfirmation
 import dk.schulz.quiettype.models.ModelDownloadCoordinator
 import dk.schulz.quiettype.models.ModelDownloadDecision
 import dk.schulz.quiettype.models.ModelDownloadOutcome
+import dk.schulz.quiettype.models.ModelStorageMeter
 import dk.schulz.quiettype.models.ModelDownloadPolicy
 import dk.schulz.quiettype.models.ModelDownloadProgress
 import dk.schulz.quiettype.models.ModelInstallState
@@ -60,6 +61,7 @@ class MainActivity : ComponentActivity() {
     private var modelDownloadStatus by mutableStateOf<String?>(null)
     private var modelDownloadProgress by mutableStateOf<ModelDownloadProgress?>(null)
     private var activeModelDownloadId by mutableStateOf<String?>(null)
+    private var modelStorageBytes by mutableStateOf(0L)
     private var historyEntries by mutableStateOf<List<DictationHistoryEntry>>(emptyList())
     private var pendingDownload by mutableStateOf<ModelDownloadConfirmation?>(null)
     // The download to start when the user confirms [pendingDownload]; never
@@ -109,6 +111,7 @@ class MainActivity : ComponentActivity() {
         historyEntries = historyStore.load()
         cleanupPreparedModelArchives()
         refreshRuntimeStatus()
+        refreshModelStorage()
         // Onboarding only runs once; installs that upgraded past Android 13
         // never see its notification-permission step, so ask here instead.
         if (appSettings.onboardingComplete) {
@@ -130,6 +133,7 @@ class MainActivity : ComponentActivity() {
                     modelCatalogState = modelCatalogState(),
                     modelDownloadStatus = modelDownloadStatus,
                     modelDownloadProgress = modelDownloadProgress,
+                    modelStorageBytes = modelStorageBytes,
                     isModelDownloadActive = activeModelDownloadId != null,
                     isAccessibilityEnabled = isAccessibilityEnabled,
                     historyEntries = historyEntries,
@@ -144,6 +148,7 @@ class MainActivity : ComponentActivity() {
                         microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                     },
                     onRequestNotificationPermission = ::requestNotificationPermissionIfNeeded,
+                    onCancelModelDownload = ::cancelModelDownload,
                     onStartRecordingShell = ::startRecordingShell,
                     onStopRecordingShell = ::stopRecordingShell,
                     onSelectModel = { modelId ->
@@ -202,6 +207,7 @@ class MainActivity : ComponentActivity() {
                         )
                         modelDownloadStatus = getString(R.string.model_deleted_correction_template, model.name)
                         modelDownloadProgress = null
+                        refreshModelStorage()
                     },
                     onCopyHistoryEntry = { entry ->
                         copyHistoryEntry(entry)
@@ -223,6 +229,7 @@ class MainActivity : ComponentActivity() {
                         }
                         modelDownloadStatus = getString(R.string.model_deleted_files_template, modelId)
                         modelDownloadProgress = null
+                        refreshModelStorage()
                         val updated = ModelCatalogReducer.deleteModel(modelCatalogState(), modelId)
                         saveSettings(
                             appSettings.copy(
@@ -378,6 +385,28 @@ class MainActivity : ComponentActivity() {
         getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
     }.getOrDefault(false)
 
+    // Real on-disk usage for the Models screen; recomputed after every
+    // install/delete because extraction roughly doubles a model's footprint
+    // and the catalog's compressed sizes are approximations.
+    private fun refreshModelStorage() {
+        modelStorageBytes = ModelStorageMeter.usedBytes(
+            graph.modelRootDirectory,
+            graph.correctionModelRootDirectory,
+        )
+    }
+
+    private fun cancelModelDownload() {
+        // The coordinator abandons the transfer at the next progress probe
+        // and never delivers the outcome, so this must reset the UI state.
+        if (!downloadCoordinator.cancelActiveDownload()) {
+            return
+        }
+        activeModelDownloadId = null
+        modelDownloadProgress = null
+        modelDownloadStatus = getString(R.string.models_download_cancelled)
+        refreshModelStorage()
+    }
+
     private fun startCorrectionModelDownload(
         model: CorrectionModel,
         onSettingsReady: (AppSettings) -> Unit,
@@ -393,6 +422,7 @@ class MainActivity : ComponentActivity() {
             onOutcome = { outcome ->
                 activeModelDownloadId = null
                 modelDownloadProgress = null
+                refreshModelStorage()
                 when (outcome) {
                     is ModelDownloadOutcome.Installed -> {
                         onSettingsReady(
@@ -468,6 +498,7 @@ class MainActivity : ComponentActivity() {
             onOutcome = { outcome ->
                 activeModelDownloadId = null
                 modelDownloadProgress = null
+                refreshModelStorage()
                 when (outcome) {
                     is ModelDownloadOutcome.Installed -> {
                         // A reinstalled model replaces the runtime files a

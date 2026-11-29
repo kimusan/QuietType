@@ -39,6 +39,9 @@ class ModelDownloadCoordinator(
     var activeDownloadId: String? = null
         private set
 
+    @Volatile
+    private var activeJob: Job? = null
+
     @Synchronized
     fun download(
         descriptor: ArtifactDescriptor,
@@ -50,7 +53,7 @@ class ModelDownloadCoordinator(
             return false
         }
         activeDownloadId = descriptor.id
-        scope.launch(downloadDispatcher) {
+        val job = scope.launch(downloadDispatcher) {
             val job = requireNotNull(coroutineContext[Job])
             val outcome = try {
                 when (
@@ -80,6 +83,24 @@ class ModelDownloadCoordinator(
                 onOutcome(outcome)
             }
         }
+        activeJob = job
+        return true
+    }
+
+    /**
+     * User-initiated cancel of the active download. The transfer is abandoned
+     * at the next progress probe and its outcome callback never runs, so the
+     * caller must reset its own download state when this returns true.
+     * Returns false when no download is active.
+     */
+    @Synchronized
+    fun cancelActiveDownload(): Boolean {
+        if (activeDownloadId == null) {
+            return false
+        }
+        activeJob?.cancel()
+        activeJob = null
+        activeDownloadId = null
         return true
     }
 }
