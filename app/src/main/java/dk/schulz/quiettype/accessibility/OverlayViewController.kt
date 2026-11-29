@@ -15,7 +15,6 @@ import dk.schulz.quiettype.R
 internal data class OverlayPresentation(
     val label: String,
     val color: Int,
-    val isCorrectionEnabled: Boolean,
 )
 
 /**
@@ -39,7 +38,6 @@ internal class OverlayViewController(
     private val density = context.resources.displayMetrics.density
     private var container: LinearLayout? = null
     private var micLabel: TextView? = null
-    private var fixButton: TextView? = null
 
     fun showOrUpdate() {
         val existing = container
@@ -73,7 +71,6 @@ internal class OverlayViewController(
         newContainer.addView(correct)
         newContainer.addView(hide)
         micLabel = mic
-        fixButton = correct
         updatePresentation(newContainer)
 
         windowManager.addView(newContainer, layoutParamsFactory())
@@ -90,7 +87,6 @@ internal class OverlayViewController(
         }
         container = null
         micLabel = null
-        fixButton = null
     }
 
     private fun updatePresentation(view: LinearLayout) {
@@ -105,10 +101,9 @@ internal class OverlayViewController(
             text = presentation.label
             contentDescription = presentation.label
         }
-        fixButton?.apply {
-            visibility = if (presentation.isCorrectionEnabled) View.VISIBLE else View.GONE
-            isEnabled = presentation.isCorrectionEnabled
-        }
+        // Fix is always available: without a correction model it runs the
+        // built-in deterministic cleanup, and the result toast names the
+        // backend that was used.
     }
 
     private fun overlayPart(label: String): TextView = TextView(context).apply {

@@ -231,7 +231,6 @@ class QuietTypeAccessibilityService : AccessibilityService() {
         return OverlayPresentation(
             label = getString(QuietTypeAccessibilityPresentation.overlayLabel(state = state)),
             color = overlayColorFor(state, settings.overlayColorPreset),
-            isCorrectionEnabled = settings.correctionModelEnabled,
         )
     }
 
@@ -264,6 +263,13 @@ class QuietTypeAccessibilityService : AccessibilityService() {
         if (isCorrectionRunning) {
             return
         }
+        // Fix and live insertion both write the field with ACTION_SET_TEXT;
+        // a correction computed from pre-insert text would silently swallow
+        // text inserted while it runs. Wait for the dictation to finish.
+        if (isDictationRecording || isDictationProcessing) {
+            showToast(getString(R.string.correction_dictation_in_progress))
+            return
+        }
         val focusedNode = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
         if (focusedNode == null) {
             showToast(getString(R.string.no_editable_field_focused))
@@ -274,9 +280,10 @@ class QuietTypeAccessibilityService : AccessibilityService() {
             eventPackageName = focusedNode.packageName?.toString(),
             eventClassName = focusedNode.className?.toString(),
         )
+        val originalText = focusedNode.text?.toString().orEmpty()
         val request = TextCorrectionRequest(
             focusedField = snapshot,
-            existingText = focusedNode.text?.toString().orEmpty(),
+            existingText = originalText,
             hintText = focusedNode.hintText?.toString(),
             selectionStart = focusedNode.textSelectionStart,
             selectionEnd = focusedNode.textSelectionEnd,
@@ -294,6 +301,7 @@ class QuietTypeAccessibilityService : AccessibilityService() {
                 applyCorrectionResult(
                     result = result,
                     originalSnapshot = snapshot,
+                    originalText = originalText,
                 )
             }
         }
@@ -302,6 +310,7 @@ class QuietTypeAccessibilityService : AccessibilityService() {
     private fun applyCorrectionResult(
         result: CorrectionExecutionResult,
         originalSnapshot: FocusedFieldSnapshot,
+        originalText: String,
     ) {
         try {
             when (result) {
@@ -329,6 +338,13 @@ class QuietTypeAccessibilityService : AccessibilityService() {
                             eventClassName = focusedNode.className?.toString(),
                         )
                         if (!currentSnapshot.matchesCorrectionTarget(originalSnapshot)) {
+                            showToast(getString(R.string.correction_field_changed))
+                            return
+                        }
+                        // The correction was computed from [originalText]; any
+                        // edit that landed while the model ran (a racing live
+                        // insert, the user typing) must not be overwritten.
+                        if (focusedNode.text?.toString().orEmpty() != originalText) {
                             showToast(getString(R.string.correction_field_changed))
                             return
                         }

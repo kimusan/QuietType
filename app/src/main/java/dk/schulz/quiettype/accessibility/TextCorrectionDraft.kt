@@ -69,7 +69,15 @@ data class TextCorrectionDraft(
             val (textToCorrect, replacementRange) = if (selectedRange != null) {
                 baseText.substring(selectedRange.first, selectedRange.second) to selectedRange
             } else {
-                baseText to (0 to baseText.length)
+                // No selection: Fix defaults to the trailing segment at the
+                // cursor — normally the last dictated sentence — instead of
+                // rewriting the whole field. Without cursor information the
+                // whole field is the segment.
+                val segmentRange = lastSegmentRangeAtCursor(
+                    text = baseText,
+                    cursor = range?.first,
+                )
+                baseText.substring(segmentRange.first, segmentRange.second) to segmentRange
             }
 
             return TextCorrectionPreparationResult.Ready(
@@ -100,6 +108,34 @@ data class TextCorrectionDraft(
             textToSet = "",
             blockReason = reason,
         )
+
+        /**
+         * The segment from the last sentence/line boundary before [cursor] up
+         * to the cursor, with the boundary's separating whitespace kept in the
+         * prefix so "One. Two" never collapses to "One.Two". A null [cursor]
+         * (no selection information at all) means the whole field.
+         */
+        private fun lastSegmentRangeAtCursor(text: String, cursor: Int?): Pair<Int, Int> {
+            if (cursor == null) return 0 to text.length
+            val end = cursor.coerceIn(0, text.length)
+            var index = end - 1
+            while (index >= 0) {
+                val ch = text[index]
+                if (ch == '\n') {
+                    return index + 1 to end
+                }
+                if (isSentenceTerminal(ch) && index + 1 < end && text[index + 1].isWhitespace()) {
+                    var start = index + 1
+                    while (start < end && text[start] != '\n' && text[start].isWhitespace()) start++
+                    return start to end
+                }
+                index--
+            }
+            return 0 to end
+        }
+
+        private fun isSentenceTerminal(ch: Char): Boolean =
+            ch in setOf('.', '!', '?', '。', '！', '？')
 
         private fun normalizedRange(selectionStart: Int?, selectionEnd: Int?, textLength: Int): Pair<Int, Int>? {
             if (selectionStart == null || selectionEnd == null) return null

@@ -23,7 +23,23 @@ object QuickCorrectionPolicy {
         QuickCorrectionAction.AddPeriod -> addPeriod(text)
     }
 
-    fun autoCorrect(text: String): String = addPeriod(sentenceCase(normalizeSpacing(text)))
+    /**
+     * Non-destructive cleanup: normal mixed-case text keeps its casing
+     * ("Kim Schulz", "NATO") and only gets spacing, a leading capital, and a
+     * trailing period. Sentence-casing — which lowercases everything — is
+     * applied only to text that looks like unpunctuated all-caps ASR output,
+     * where the capitals are an artifact of the recognizer, not the user.
+     */
+    fun autoCorrect(text: String): String {
+        val normalized = normalizeSpacing(text)
+        val cased = if (looksLikeAllCapsAsr(normalized)) sentenceCase(normalized) else normalized
+        return addPeriod(capitalizeFirst(cased))
+    }
+
+    private fun looksLikeAllCapsAsr(text: String): Boolean {
+        val letters = text.filter { it.isLetter() }
+        return letters.length >= 2 && letters.all { it.isUpperCase() }
+    }
 
     private fun normalizeSpacing(text: String): String = text.trim().replace(Regex("\\s+"), " ")
 

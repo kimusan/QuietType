@@ -65,6 +65,7 @@
     <string name="hide_done">QuietType hidden for %1$s.</string>
     <string name="no_editable_field_focused">No editable text field is focused.</string>
     <string name="fixing_focused_text">Fixing focused text…</string>
+    <string name="correction_dictation_in_progress">Dictation is still running — tap Fix again after it finishes.</string>
     <string name="correction_failed_template">QuietType did not correct text: %1$s.</string>
     <string name="correction_finished_no_field">Correction finished, but no editable text field is focused.</string>
     <string name="correction_field_changed">Focused field changed before Fix completed.</string>
