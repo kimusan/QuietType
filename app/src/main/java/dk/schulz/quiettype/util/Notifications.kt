@@ -3,6 +3,7 @@ package dk.schulz.quiettype.util
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
 import android.os.Build
 import androidx.core.app.NotificationCompat
@@ -38,10 +39,19 @@ fun Context.buildQuietTypeNotification(
     channelId: String,
     titleRes: Int,
     text: String,
+    // When both are set the notification grows a Stop action, so dictation
+    // can be ended from the notification without reaching the overlay.
+    stopActionTextRes: Int? = null,
+    stopActionIntent: PendingIntent? = null,
 ): Notification = NotificationCompat.Builder(this, channelId)
     .setSmallIcon(R.drawable.ic_launcher_foreground)
     .setContentTitle(getString(titleRes))
     .setContentText(text)
     .setOngoing(true)
     .setSilent(true)
+    .apply {
+        if (stopActionTextRes != null && stopActionIntent != null) {
+            addAction(0, getString(stopActionTextRes), stopActionIntent)
+        }
+    }
     .build()

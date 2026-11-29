@@ -11,7 +11,16 @@ enum class DictationInteraction {
     TapToToggle,
 }
 
-enum class OverlayColorPreset(val displayName: String, val idleColor: Int, val listeningColor: Int) {
+enum class OverlayColorPreset(
+    val displayName: String,
+    val idleColor: Int,
+    val listeningColor: Int,
+    // Processing and fixing get fixed amber/indigo across presets: they must
+    // stay distinguishable from idle and from each other even for
+    // color-blind users (lightness differs, and the label text differs too).
+    val processingColor: Int = 0xFFF9A825.toInt(),
+    val fixingColor: Int = 0xFF4527A0.toInt(),
+) {
     Teal("Teal", 0xFF00695C.toInt(), 0xFFC62828.toInt()),
     Purple("Purple", 0xFF6A1B9A.toInt(), 0xFFC62828.toInt()),
     Blue("Blue", 0xFF1565C0.toInt(), 0xFFC62828.toInt()),

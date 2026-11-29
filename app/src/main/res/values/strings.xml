@@ -58,6 +58,7 @@
     <string name="overlay_notification_channel_name">QuietType accessibility</string>
     <string name="overlay_notification_channel_description">Shows when the QuietType accessibility floating button service is enabled.</string>
     <string name="hide_unidentified_field">QuietType cannot identify this field well enough to hide it.</string>
+    <string name="overlay_hidden_sensitive_field">QuietType paused: this field looks like a password or code field.</string>
     <string name="hide_dialog_title">Hide QuietType here?</string>
     <string name="hide_dialog_message">QuietType will stop showing the floating button for %1$s. You can re-enable it from Settings.</string>
     <string name="hide_dialog_cancel">Cancel</string>
@@ -88,6 +89,7 @@
     <!-- Dictation recording service -->
     <string name="dictation_status_processing">Processing QuietType dictation locally.</string>
     <string name="dictation_notification_listening">Listening locally with QuietType.</string>
+    <string name="dictation_notification_stop">Stop</string>
     <string name="dictation_notification_title">QuietType dictation</string>
     <string name="dictation_notification_channel_name">QuietType dictation</string>
     <string name="dictation_notification_channel_description">Shows when QuietType microphone capture is active.</string>

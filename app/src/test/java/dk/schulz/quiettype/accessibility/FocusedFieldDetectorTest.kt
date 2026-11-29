@@ -87,6 +87,74 @@ class FocusedFieldDetectorTest {
     }
 
     @Test
+    fun fieldsWhoseIdsOnlyContainSensitiveTermsAsSubstringsKeepTheOverlay() {
+        // Whole-word matching: "pin" inside "shipping", "spinner", and
+        // "opinion" is an English word continuing around it, not a PIN field.
+        val cases = listOf("shipping_address", "spinner_label", "opinion_box")
+        cases.forEach { viewId ->
+            val detection = FocusedFieldDetector.detect(
+                snapshot = FocusedFieldSnapshot(
+                    packageName = "com.example.shop",
+                    className = "android.widget.EditText",
+                    viewIdResourceName = "com.example.shop:id/$viewId",
+                    hintText = "Enter text",
+                    isFocused = true,
+                    isEditable = true,
+                    isPassword = false,
+                ),
+                settings = AppSettings.default(),
+            )
+
+            assertTrue("field '$viewId' must not hide the overlay", detection.shouldShowOverlay)
+        }
+    }
+
+    @Test
+    fun danishSensitiveTermsHideTheOverlay() {
+        val cases = listOf("pinkode" to "Pinkode", "adgangskode" to "Adgangskode")
+        cases.forEach { (viewId, hint) ->
+            val detection = FocusedFieldDetector.detect(
+                snapshot = FocusedFieldSnapshot(
+                    packageName = "dk.example.bank",
+                    className = "android.widget.EditText",
+                    viewIdResourceName = "dk.example.bank:id/$viewId",
+                    hintText = hint,
+                    isFocused = true,
+                    isEditable = true,
+                    isPassword = false,
+                ),
+                settings = AppSettings.default(),
+            )
+
+            assertFalse("Danish field '$viewId' must hide the overlay", detection.shouldShowOverlay)
+            assertEquals(FocusedFieldHideReason.SensitiveField, detection.hideReason)
+        }
+    }
+
+    @Test
+    fun underscoreSeparatedViewIdTokensStillMatchSensitiveTerms() {
+        // Developer ids tokenize with underscores and slashes; only letters
+        // and digits block a match, so "id/pin_input" is still a PIN field.
+        val cases = listOf("pin_input", "otp_code", "password_field")
+        cases.forEach { viewId ->
+            val detection = FocusedFieldDetector.detect(
+                snapshot = FocusedFieldSnapshot(
+                    packageName = "com.example.auth",
+                    className = "android.widget.EditText",
+                    viewIdResourceName = "com.example.auth:id/$viewId",
+                    isFocused = true,
+                    isEditable = true,
+                    isPassword = false,
+                ),
+                settings = AppSettings.default(),
+            )
+
+            assertFalse("field '$viewId' must hide the overlay", detection.shouldShowOverlay)
+            assertEquals(FocusedFieldHideReason.SensitiveField, detection.hideReason)
+        }
+    }
+
+    @Test
     fun passwordFieldsCanShowOverlayWhenSensitiveFieldProtectionIsDisabled() {
         val detection = FocusedFieldDetector.detect(
             snapshot = FocusedFieldSnapshot(

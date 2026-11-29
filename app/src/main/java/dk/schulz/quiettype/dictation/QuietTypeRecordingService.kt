@@ -2,6 +2,7 @@ package dk.schulz.quiettype.dictation
 
 import android.annotation.SuppressLint
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.ComponentCallbacks2
 import android.content.Context
@@ -102,6 +103,8 @@ class QuietTypeRecordingService : Service() {
                 channelId = ChannelId,
                 titleRes = R.string.dictation_notification_title,
                 text = getString(R.string.dictation_notification_listening),
+                stopActionTextRes = R.string.dictation_notification_stop,
+                stopActionIntent = stopActionPendingIntent(),
             ),
         )
         startRecognitionSession()
@@ -567,6 +570,8 @@ class QuietTypeRecordingService : Service() {
                     channelId = ChannelId,
                     titleRes = R.string.dictation_notification_title,
                     text = message,
+                    stopActionTextRes = R.string.dictation_notification_stop,
+                    stopActionIntent = stopActionPendingIntent(),
                 ),
             )
         }
@@ -579,6 +584,13 @@ class QuietTypeRecordingService : Service() {
             descriptionRes = R.string.dictation_notification_channel_description,
         )
     }
+
+    private fun stopActionPendingIntent(): PendingIntent = PendingIntent.getService(
+        this,
+        0,
+        stopIntent(this),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
 
     companion object {
         private const val ChannelId = "quiettype_dictation"

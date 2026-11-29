@@ -5,7 +5,9 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.ConnectivityManager
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
@@ -80,6 +82,23 @@ class MainActivity : ComponentActivity() {
         )
     }
 
+    // The dictation and accessibility notifications are functional (they show
+    // when the mic is live), but on Android 13+ they are suppressed without
+    // POST_NOTIFICATIONS. Denying is a valid choice; dictation itself works.
+    private val notificationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { }
+
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        runCatching { notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -90,6 +109,11 @@ class MainActivity : ComponentActivity() {
         historyEntries = historyStore.load()
         cleanupPreparedModelArchives()
         refreshRuntimeStatus()
+        // Onboarding only runs once; installs that upgraded past Android 13
+        // never see its notification-permission step, so ask here instead.
+        if (appSettings.onboardingComplete) {
+            requestNotificationPermissionIfNeeded()
+        }
         DictationSessionBus.addListener(sessionEventListener)
         downloadCoordinator = ModelDownloadCoordinator(lifecycleScope)
 
@@ -119,6 +143,7 @@ class MainActivity : ComponentActivity() {
                     onRequestMicrophonePermission = {
                         microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                     },
+                    onRequestNotificationPermission = ::requestNotificationPermissionIfNeeded,
                     onStartRecordingShell = ::startRecordingShell,
                     onStopRecordingShell = ::stopRecordingShell,
                     onSelectModel = { modelId ->

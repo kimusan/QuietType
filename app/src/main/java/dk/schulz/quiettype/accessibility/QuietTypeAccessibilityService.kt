@@ -10,6 +10,8 @@ import android.graphics.PixelFormat
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.VibrationEffect
+import android.os.Vibrator
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -64,6 +66,10 @@ class QuietTypeAccessibilityService : AccessibilityService() {
     private var isCorrectionRunning = false
     private var lastDetection: FocusedFieldDetection? = null
     private var lastFocusedSnapshot: FocusedFieldSnapshot? = null
+    // The field whose sensitive-hide toast was already shown; reset when a
+    // normal field shows the overlay again, so the toast re-fires on the
+    // next sensitive field.
+    private var surfacingTarget: FocusedFieldSnapshot? = null
     private val overlayController by lazy {
         OverlayViewController(
             context = this,
@@ -110,6 +116,7 @@ class QuietTypeAccessibilityService : AccessibilityService() {
                 isDictationRecording = false
                 isDictationProcessing = false
                 keepActiveOverlayVisible()
+                vibrateFeedback(success = false)
                 showToast(event.reason)
             }
             is DictationSessionEvent.ProcessingStateChanged -> {
@@ -180,11 +187,13 @@ class QuietTypeAccessibilityService : AccessibilityService() {
             lastFocusedSnapshot = snapshot
 
             if (detection.shouldShowOverlay) {
+                surfacingTarget = null
                 showOrUpdateOverlay()
             } else if (isDictationRecording || isDictationProcessing) {
                 keepActiveOverlayVisible()
             } else {
                 hideOverlay()
+                surfaceHideReason(detection)
             }
         } finally {
             node.recycle()
@@ -208,6 +217,20 @@ class QuietTypeAccessibilityService : AccessibilityService() {
 
     private fun showOrUpdateOverlay() {
         overlayController.showOrUpdate()
+    }
+
+    /**
+     * The mic silently vanishing on password/code fields was the single most
+     * confusing piece of overlay feedback: users assumed the app died. The
+     * toast fires once per field (reset when a normal field shows the
+     * overlay again) so repeated focus events on the same field do not spam.
+     */
+    private fun surfaceHideReason(detection: FocusedFieldDetection) {
+        if (detection.hideReason != FocusedFieldHideReason.SensitiveField) return
+        val target = lastFocusedSnapshot ?: return
+        if (surfacingTarget == target) return
+        surfacingTarget = target
+        showToast(getString(R.string.overlay_hidden_sensitive_field))
     }
 
     private fun hideOverlay() {
@@ -315,6 +338,7 @@ class QuietTypeAccessibilityService : AccessibilityService() {
         try {
             when (result) {
                 is CorrectionExecutionResult.Blocked -> {
+                    vibrateFeedback(success = false)
                     showToast(getString(R.string.correction_failed_template, blockReasonText(result.draft.blockReason)))
                     return
                 }
@@ -322,12 +346,14 @@ class QuietTypeAccessibilityService : AccessibilityService() {
                 is CorrectionExecutionResult.Corrected -> {
                     val draft = result.draft
                     if (!draft.canCorrect) {
+                        vibrateFeedback(success = false)
                         showToast(getString(R.string.correction_failed_template, blockReasonText(draft.blockReason)))
                         return
                     }
 
                     val focusedNode = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
                     if (focusedNode == null) {
+                        vibrateFeedback(success = false)
                         showToast(getString(R.string.correction_finished_no_field))
                         return
                     }
@@ -338,6 +364,7 @@ class QuietTypeAccessibilityService : AccessibilityService() {
                             eventClassName = focusedNode.className?.toString(),
                         )
                         if (!currentSnapshot.matchesCorrectionTarget(originalSnapshot)) {
+                            vibrateFeedback(success = false)
                             showToast(getString(R.string.correction_field_changed))
                             return
                         }
@@ -345,6 +372,7 @@ class QuietTypeAccessibilityService : AccessibilityService() {
                         // edit that landed while the model ran (a racing live
                         // insert, the user typing) must not be overwritten.
                         if (focusedNode.text?.toString().orEmpty() != originalText) {
+                            vibrateFeedback(success = false)
                             showToast(getString(R.string.correction_field_changed))
                             return
                         }
@@ -371,6 +399,7 @@ class QuietTypeAccessibilityService : AccessibilityService() {
                                 },
                             )
                         } else {
+                            vibrateFeedback(success = false)
                             showToast(getString(R.string.correction_not_supported))
                         }
                     } finally {
@@ -599,9 +628,11 @@ class QuietTypeAccessibilityService : AccessibilityService() {
         }.onSuccess {
             isDictationRecording = true
             isDictationProcessing = false
+            vibrateFeedback(success = true)
             keepActiveOverlayVisible()
         }.onFailure { error ->
             isDictationRecording = false
+            vibrateFeedback(success = false)
             keepActiveOverlayVisible()
             showToast(getString(R.string.start_dictation_failed_template, error.message ?: error::class.java.simpleName))
         }
@@ -616,7 +647,26 @@ class QuietTypeAccessibilityService : AccessibilityService() {
         runCatching { startService(QuietTypeRecordingService.stopIntent(this)) }
         isDictationRecording = false
         isDictationProcessing = QuietTypeAccessibilityPresentation.stateAfterStopRequested(wasRecording) == OverlayDictationState.Processing
+        if (wasRecording) vibrateFeedback(success = true)
         keepActiveOverlayVisible()
+    }
+
+    /**
+     * Brief haptic ticks so record start/stop and failures are perceptible
+     * without looking at the overlay; failures use a double pulse. Failure
+     * to vibrate never affects the dictation flow.
+     */
+    private fun vibrateFeedback(success: Boolean) {
+        runCatching {
+            val vibrator = getSystemService(Vibrator::class.java) ?: return
+            if (success) {
+                vibrator.vibrate(VibrationEffect.createOneShot(30L, VibrationEffect.DEFAULT_AMPLITUDE))
+            } else {
+                vibrator.vibrate(
+                    VibrationEffect.createWaveform(longArrayOf(0L, 40L, 60L, 40L), -1),
+                )
+            }
+        }
     }
 
     private fun currentOverlayState(): OverlayDictationState = when {
@@ -702,9 +752,9 @@ class QuietTypeAccessibilityService : AccessibilityService() {
         @ColorInt
         private fun overlayColorFor(state: OverlayDictationState, preset: OverlayColorPreset): Int = when (state) {
             OverlayDictationState.Listening -> preset.listeningColor
-            OverlayDictationState.Idle,
-            OverlayDictationState.Processing,
-            OverlayDictationState.Fixing -> preset.idleColor
+            OverlayDictationState.Processing -> preset.processingColor
+            OverlayDictationState.Fixing -> preset.fixingColor
+            OverlayDictationState.Idle -> preset.idleColor
         }
     }
 

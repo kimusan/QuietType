@@ -78,6 +78,21 @@ class AppSettingsTest {
         assertEquals(OverlayColorPreset.Purple, restored.overlayColorPreset)
     }
 
+    @Test
+    fun overlayStatesAreDistinguishableInEveryPreset() {
+        // Processing and fixing must not share a color with each other or
+        // with idle/listening, or the overlay cannot signal its state.
+        OverlayColorPreset.entries.forEach { preset ->
+            val stateColors = listOf(
+                preset.idleColor,
+                preset.listeningColor,
+                preset.processingColor,
+                preset.fixingColor,
+            )
+            assertEquals("preset ${preset.displayName} has duplicate state colors", 4, stateColors.toSet().size)
+        }
+    }
+
 
     @Test
     fun settingsCodecFallsBackToAutomaticWhisperLanguageWhenUnknown() {

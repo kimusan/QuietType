@@ -133,6 +133,9 @@ fun QuietTypeHomeScreen(
                             onBack = { currentStep = onboardingFlow.previousIndex(currentStep) },
                             onNext = {
                                 if (currentStep == onboardingFlow.lastStepIndex) {
+                                    // Functional notifications (mic-live indicators)
+                                    // need POST_NOTIFICATIONS on Android 13+.
+                                    events.onRequestNotificationPermission()
                                     events.onSettingsChange(appSettings.completeOnboarding())
                                     selectedSection = 1
                                 } else {
