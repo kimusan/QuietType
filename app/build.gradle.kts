@@ -64,6 +64,13 @@ val downloadSherpaAar = tasks.register("downloadSherpaAar") {
 val sherpaAarCollection = files(sherpaAarFile).builtBy(downloadSherpaAar)
 
 
+// Pre-release builds pass a tag-derived version via Gradle properties so
+// every APK has a unique, increasing versionCode (some OEM package
+// installers silently refuse to reinstall the same version over an
+// installed app) and a versionName matching the tag, visible in About.
+val appVersionName = (project.findProperty("quiettypeVersionName") as? String).orEmpty().ifBlank { "0.1.0-dev" }
+val appVersionCode = (project.findProperty("quiettypeVersionCode") as? String)?.toIntOrNull() ?: 1
+
 val keystorePropertiesFile = rootProject.file("keystore.properties")
 val keystoreProperties = Properties().apply {
     if (keystorePropertiesFile.exists()) {
@@ -85,8 +92,8 @@ android {
         applicationId = "dk.schulz.quiettype"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0-dev"
+        versionCode = appVersionCode
+        versionName = appVersionName
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
