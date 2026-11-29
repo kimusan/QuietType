@@ -259,8 +259,17 @@ class QuietTypeRecordingService : Service() {
             val finalDecodeStart = metrics.nowMs()
             // Everything before the live tracker's region was already committed
             // (and inserted) live; only the tail region needs a final decode.
+            // When the last live decode force-committed right at the stop, the
+            // region starts at the final sample and no tail audio remains.
+            // Decoding an empty window is invalid input for the sherpa runtime
+            // (verified on-host against 1.13.3: the native graph rejects a
+            // zero-length shape) and can wedge the worker before the terminal
+            // events are published, pinning the overlay at "Thinking". An
+            // empty tail has no transcript to add: the session ends through
+            // SessionEnded instead.
             val tailStartSamples = liveTracker?.regionStart() ?: 0
-            val finalTranscript = decodeOfflineTranscript(recognizer, chunksFrom(audioChunks, tailStartSamples))
+            val tailChunks = audioChunksFrom(audioChunks, tailStartSamples)
+            val finalTranscript = if (tailChunks.isEmpty()) "" else decodeOfflineTranscript(recognizer, tailChunks)
             metrics.finalDecodeMs = metrics.nowMs() - finalDecodeStart
             val finalDelta = liveTracker?.onFinalTailDecoded(finalTranscript)
             when {
@@ -477,7 +486,7 @@ class QuietTypeRecordingService : Service() {
                 // Decode only the current region's audio (since the last live
                 // commit) instead of the whole session.
                 val fromSamples = liveTracker.regionStart()
-                val windowChunks = chunksFrom(chunks, fromSamples)
+                val windowChunks = audioChunksFrom(chunks, fromSamples)
                 if (windowChunks.isNotEmpty()) {
                     val decodeStart = metrics.nowMs()
                     val partial = decodeOfflineTranscript(recognizer, windowChunks)
@@ -504,24 +513,6 @@ class QuietTypeRecordingService : Service() {
         metrics.droppedAudioMs =
             earlyCapture.droppedSamples() * 1000.0 / SherpaRuntimeConfig.SampleRateHz
         return chunks
-    }
-
-    /** The sub-list of [chunks] covering audio from [startSamples] onward. */
-    private fun chunksFrom(chunks: List<FloatArray>, startSamples: Int): List<FloatArray> {
-        if (startSamples <= 0) return chunks
-        val out = mutableListOf<FloatArray>()
-        var chunkStart = 0
-        for (chunk in chunks) {
-            val chunkEnd = chunkStart + chunk.size
-            if (chunkEnd <= startSamples) {
-                chunkStart = chunkEnd
-                continue
-            }
-            val offset = (startSamples - chunkStart).coerceAtLeast(0)
-            out += if (offset == 0) chunk else chunk.copyOfRange(offset, chunk.size)
-            chunkStart = chunkEnd
-        }
-        return out
     }
 
     private fun stopRecognitionSession() {

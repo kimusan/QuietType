@@ -78,4 +78,23 @@ class IncrementalLiveTranscriptTrackerTest {
         assertNull(delta)
         assertEquals(maxWindowSamples, tracker.regionStart())
     }
+
+    @Test
+    fun forceCommitAtTheLastWindowThenEmptyTailEndsWithoutAFinalDelta() {
+        // Device session 8 regression ("Thinking" stuck after toggle-off with
+        // live insertion on): the last live decode force-commits right at the
+        // audio end, the stop leaves no tail audio, and the final decode is
+        // skipped. The empty tail transcript must end the session cleanly —
+        // onFinalTailDecoded returns null so the service publishes
+        // SessionEnded instead of throwing or re-committing text.
+        val tracker = IncrementalLiveTranscriptTracker(maxWindowSamples)
+
+        assertEquals(
+            "hello world today",
+            tracker.onWindowDecoded("hello world today", windowEndSamples = maxWindowSamples),
+        )
+        assertEquals(maxWindowSamples, tracker.regionStart())
+
+        assertNull(tracker.onFinalTailDecoded(""))
+    }
 }
