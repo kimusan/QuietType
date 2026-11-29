@@ -4,6 +4,8 @@ import android.accessibilityservice.AccessibilityService
 import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.app.NotificationManager
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.graphics.PixelFormat
 import android.os.Bundle
 import android.os.Handler
@@ -372,22 +374,78 @@ class QuietTypeAccessibilityService : AccessibilityService() {
             viewIdResourceName == other.viewIdResourceName
     }
 
+    /**
+     * One insertion attempt for [transcript] into the focused field, verified
+     * by reading the field back afterwards. Sensitive-field blocking stays
+     * terminal — the transcript must NOT go to the clipboard in that case,
+     * or the block would be trivially bypassable.
+     */
+    private sealed interface InsertAttempt {
+        data class Readback(val value: InsertionReadback) : InsertAttempt
+        data class Blocked(val reason: TextInsertionBlockReason) : InsertAttempt
+        data object Failed : InsertAttempt
+    }
+
     private fun insertTranscriptIntoFocusedField(transcript: String, recordHistory: Boolean) {
-        val focusedNode = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-        if (focusedNode == null) {
-            showToast(getString(R.string.no_editable_field_focused))
-            return
+        var attempt = attemptInsertIntoFocusedField(transcript)
+        if (attempt == InsertAttempt.Failed ||
+            attempt == InsertAttempt.Readback(InsertionReadback.FieldUnchanged)
+        ) {
+            // Nothing landed: one retry on a fresh node. The first node may
+            // have been stale (focus moved during the final decode), the
+            // field may have refused the first action, or the read-back
+            // showed an unchanged field — all cases where a second attempt
+            // cannot duplicate text. An ambiguous read-back (field changed
+            // but without the transcript) is NOT retried for exactly that
+            // reason.
+            attempt = attemptInsertIntoFocusedField(transcript)
         }
+        when (attempt) {
+            is InsertAttempt.Readback -> when (attempt.value) {
+                InsertionReadback.Inserted -> {
+                    if (recordHistory) {
+                        historyStore.recordTranscript(
+                            transcript = transcript,
+                            historyEnabled = settingsStore.load().transcriptHistoryEnabled,
+                        )
+                        // Live segments insert silently; only the final insert gets
+                        // a confirmation so live dictation does not spam toasts.
+                        showToast(getString(R.string.inserted_dictation))
+                    }
+                }
+                // performAction lied or the editor transformed the text: the
+                // transcript must not be destroyed.
+                else -> copyTranscriptToClipboard(transcript)
+            }
+            is InsertAttempt.Blocked -> when (attempt.reason) {
+                // Sensitive-field blocking stays terminal — the transcript
+                // must NOT go to the clipboard, or the block would be
+                // trivially bypassable. An empty transcript has nothing to
+                // preserve.
+                TextInsertionBlockReason.SensitiveField,
+                TextInsertionBlockReason.EmptyTranscript ->
+                    showToast(getString(R.string.insertion_failed_template, blockReasonText(attempt.reason)))
+                // Not editable (and any other block): clipboard fallback.
+                else -> copyTranscriptToClipboard(transcript)
+            }
+            InsertAttempt.Failed -> copyTranscriptToClipboard(transcript)
+        }
+    }
+
+    private fun attemptInsertIntoFocusedField(transcript: String): InsertAttempt {
+        val focusedNode = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+            ?: return InsertAttempt.Failed
 
         try {
             val snapshot = focusedNode.toFocusedFieldSnapshot(
                 eventPackageName = focusedNode.packageName?.toString(),
                 eventClassName = focusedNode.className?.toString(),
             )
+            val existingText = focusedNode.text?.toString().orEmpty()
             val draft = TextInsertionDraft.from(
                 TextInsertionRequest(
                     focusedField = snapshot,
-                    existingText = focusedNode.text?.toString().orEmpty(),
+                    existingText = existingText,
                     hintText = focusedNode.hintText?.toString(),
                     selectionStart = focusedNode.textSelectionStart,
                     selectionEnd = focusedNode.textSelectionEnd,
@@ -395,8 +453,7 @@ class QuietTypeAccessibilityService : AccessibilityService() {
                 ),
             )
             if (!draft.canInsert) {
-                showToast(getString(R.string.insertion_failed_template, blockReasonText(draft.blockReason)))
-                return
+                return InsertAttempt.Blocked(draft.blockReason)
             }
 
             val arguments = Bundle().apply {
@@ -405,29 +462,65 @@ class QuietTypeAccessibilityService : AccessibilityService() {
                     draft.textToSet,
                 )
             }
-            if (focusedNode.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, arguments)) {
-                draft.cursorPosition?.let { cursor ->
-                    val selectionArguments = Bundle().apply {
-                        putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, cursor)
-                        putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, cursor)
-                    }
-                    focusedNode.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, selectionArguments)
-                }
-                if (recordHistory) {
-                    historyStore.recordTranscript(
-                        transcript = transcript,
-                        historyEnabled = settingsStore.load().transcriptHistoryEnabled,
-                    )
-                    // Live segments insert silently; only the final insert gets
-                    // a confirmation so live dictation does not spam toasts.
-                    showToast(getString(R.string.inserted_dictation))
-                }
-            } else {
-                showToast(getString(R.string.insertion_not_supported))
+            if (!focusedNode.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, arguments)) {
+                return InsertAttempt.Failed
             }
+            draft.cursorPosition?.let { cursor ->
+                val selectionArguments = Bundle().apply {
+                    putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, cursor)
+                    putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, cursor)
+                }
+                focusedNode.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, selectionArguments)
+            }
+
+            // Verify by reading the field back: performAction returning true
+            // does not mean the text actually landed (stale node, lying
+            // webview, input filter). An unreadable field is treated as
+            // ambiguous — no retry, straight to the clipboard.
+            val readbackText = readBackFocusedFieldText()
+            val readback = if (readbackText == null) {
+                InsertionReadback.ChangedWithoutTranscript
+            } else {
+                InsertionReadbackVerifier.check(existingText, readbackText, transcript)
+            }
+            return InsertAttempt.Readback(readback)
         } finally {
             focusedNode.recycle()
         }
+    }
+
+    /**
+     * Re-resolves the focused field and forces a fresh snapshot of its text.
+     * The node from the insertion attempt may be sealed or cached; refresh()
+     * re-reads the live view so the verification compares current state.
+     */
+    private fun readBackFocusedFieldText(): String? {
+        val node = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return null
+        return try {
+            if (!node.refresh()) return null
+            node.text?.toString()
+        } finally {
+            node.recycle()
+        }
+    }
+
+    private fun copyTranscriptToClipboard(transcript: String) {
+        val copied = runCatching {
+            val clipboard = getSystemService(ClipboardManager::class.java)
+            clipboard.setPrimaryClip(
+                ClipData.newPlainText(getString(R.string.clipboard_dictation_label), transcript),
+            )
+            true
+        }.getOrDefault(false)
+        showToast(
+            getString(
+                if (copied) {
+                    R.string.insertion_failed_copied
+                } else {
+                    R.string.insertion_failed_copy_failed
+                },
+            ),
+        )
     }
 
     private fun showToast(message: String) {

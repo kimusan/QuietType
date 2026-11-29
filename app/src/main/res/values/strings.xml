@@ -74,7 +74,9 @@
     <string name="correction_not_supported">This field does not accept accessibility text correction.</string>
     <string name="insertion_failed_template">QuietType did not insert text: %1$s.</string>
     <string name="inserted_dictation">Inserted QuietType dictation.</string>
-    <string name="insertion_not_supported">This field does not accept accessibility text insertion.</string>
+    <string name="insertion_failed_copied">QuietType could not insert the dictation — it was copied to the clipboard instead.</string>
+    <string name="insertion_failed_copy_failed">QuietType could not insert the dictation and clipboard copy failed.</string>
+    <string name="clipboard_dictation_label">QuietType dictation</string>
     <string name="mic_permission_needed">Allow microphone in QuietType before dictating.</string>
     <string name="start_dictation_failed_template">QuietType could not start dictation: %1$s</string>
     <string name="block_reason_not_editable">the focused field is not editable</string>
