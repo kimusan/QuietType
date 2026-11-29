@@ -35,6 +35,7 @@ class SherpaRuntimeConfigTest {
         assertEquals("greedy_search", config.decodingMethod)
         assertEquals(2, config.modelConfig.numThreads)
         assertEquals("cpu", config.modelConfig.provider)
+        assertEquals("nemo_transducer", config.modelConfig.modelType)
         assertEquals(runtime.resolve("encoder.int8.onnx").absolutePath, config.modelConfig.transducer.encoder)
         assertEquals(runtime.resolve("tokens.txt").absolutePath, config.modelConfig.tokens)
     }

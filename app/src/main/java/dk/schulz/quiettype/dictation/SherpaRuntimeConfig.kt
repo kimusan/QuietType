@@ -59,6 +59,10 @@ object SherpaRuntimeConfig {
                     numThreads = numThreads,
                     provider = Provider,
                     debug = false,
+                    // NeMo TDT exports omit the vocab_size metadata the generic
+                    // transducer loader requires; the nemo_transducer loader
+                    // reads it from the decoder state width instead.
+                    modelType = "nemo_transducer",
                 )
             }
             ModelRuntimeKind.SherpaOnnxOfflineCtc -> {
