@@ -23,6 +23,7 @@ import dk.schulz.quiettype.models.ModelRuntimeKind
 import dk.schulz.quiettype.models.VoiceModel
 import dk.schulz.quiettype.settings.AppSettings
 import dk.schulz.quiettype.settings.AppSettingsStore
+import dk.schulz.quiettype.settings.DictationInteraction
 import dk.schulz.quiettype.util.buildQuietTypeNotification
 import dk.schulz.quiettype.util.ensureNotificationChannel
 import dk.schulz.quiettype.util.hasMicrophonePermission
@@ -181,6 +182,18 @@ class QuietTypeRecordingService : Service() {
         DictationSessionBus.publish(DictationSessionEvent.SessionFailed(reason))
     }
 
+    /**
+     * Silence auto-stop applies to toggle-mode dictation only; hold-to-talk is
+     * self-limited by the user's press. A VAD load failure degrades to manual
+     * stopping rather than failing the session.
+     */
+    private fun newSpeechEndpointTracker(settings: AppSettings): SpeechEndpointTracker? =
+        if (settings.dictationInteraction == DictationInteraction.TapToToggle && settings.silenceAutoStopEnabled) {
+            runCatching { SherpaSpeechEndpointTracker(assets) }.getOrNull()
+        } else {
+            null
+        }
+
     private fun publishSessionStarted(modelName: String) {
         DictationSessionBus.publish(DictationSessionEvent.SessionStarted(modelName))
     }
@@ -197,6 +210,7 @@ class QuietTypeRecordingService : Service() {
         var sessionFailed = false
         val cacheKey = "${model.id}|${settings.preferredWhisperLanguage}"
         val metrics = DictationSessionMetrics()
+        val speechTracker = newSpeechEndpointTracker(settings)
         metrics.modelName = model.name
         metrics.micOpenMs = micOpenMs
         try {
@@ -234,6 +248,7 @@ class QuietTypeRecordingService : Service() {
                 recognizer = recognizer,
                 liveTracker = liveTracker,
                 liveDecodePolicy = liveDecodePolicy,
+                speechTracker = speechTracker,
                 metrics = metrics,
             )
             if (audioChunks.isEmpty()) {
@@ -266,6 +281,7 @@ class QuietTypeRecordingService : Service() {
                 resident?.release()
             }
             earlyCapture.release()
+            speechTracker?.close()
             recorder = null
             samplePss(metrics)
             metrics.flush()
@@ -289,6 +305,8 @@ class QuietTypeRecordingService : Service() {
         var sessionFailed = false
         val cacheKey = model.id
         val liveSegmenter = if (settings.liveSentenceInsertionEnabled) LiveTranscriptSegmenter() else null
+        val speechTracker = newSpeechEndpointTracker(settings)
+        var capturedSamples = 0
         val metrics = DictationSessionMetrics()
         metrics.modelName = model.name
         metrics.micOpenMs = micOpenMs
@@ -314,6 +332,7 @@ class QuietTypeRecordingService : Service() {
 
             fun feed(chunk: FloatArray) {
                 metrics.capturedAudioMs += chunk.size * 1000.0 / SherpaRuntimeConfig.SampleRateHz
+                capturedSamples += chunk.size
                 activeStream.acceptWaveform(chunk, SherpaRuntimeConfig.SampleRateHz)
                 while (activeRecognizer.isReady(activeStream)) {
                     activeRecognizer.decode(activeStream)
@@ -323,6 +342,17 @@ class QuietTypeRecordingService : Service() {
                     lastText = text
                     metrics.recordFirstText()
                     liveSegmenter?.nextStableSegment(text)?.let(::broadcastLiveTranscript)
+                }
+                if (speechTracker != null) {
+                    val decision = SilenceAutoStopPolicy.decide(
+                        event = speechTracker.process(chunk),
+                        hasDetectedSpeech = speechTracker.hasDetectedSpeech,
+                        capturedSamples = capturedSamples,
+                        maxInitialSilenceSamples = SherpaRuntimeConfig.SampleRateHz * SherpaSpeechEndpointTracker.MaxInitialSilenceSeconds,
+                    )
+                    if (decision != SilenceAutoStopDecision.KeepRecording) {
+                        keepRecording.set(false)
+                    }
                 }
             }
 
@@ -358,6 +388,7 @@ class QuietTypeRecordingService : Service() {
                 resident?.release()
             }
             earlyCapture.release()
+            speechTracker?.close()
             recorder = null
             stream?.release()
             samplePss(metrics)
@@ -386,6 +417,7 @@ class QuietTypeRecordingService : Service() {
         recognizer: OfflineRecognizer? = null,
         liveTracker: IncrementalLiveTranscriptTracker? = null,
         liveDecodePolicy: OfflineLiveDecodePolicy? = null,
+        speechTracker: SpeechEndpointTracker? = null,
         metrics: DictationSessionMetrics,
     ): List<FloatArray> {
         val chunks = mutableListOf<FloatArray>()
@@ -423,6 +455,18 @@ class QuietTypeRecordingService : Service() {
                 )
                 keepRecording.set(false)
                 break
+            }
+            if (speechTracker != null) {
+                val decision = SilenceAutoStopPolicy.decide(
+                    event = speechTracker.process(chunk),
+                    hasDetectedSpeech = speechTracker.hasDetectedSpeech,
+                    capturedSamples = capturedSamples,
+                    maxInitialSilenceSamples = SherpaRuntimeConfig.SampleRateHz * SherpaSpeechEndpointTracker.MaxInitialSilenceSeconds,
+                )
+                if (decision != SilenceAutoStopDecision.KeepRecording) {
+                    keepRecording.set(false)
+                    break
+                }
             }
             if (
                 recognizer != null &&
