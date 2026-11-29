@@ -47,6 +47,12 @@ object HttpsArtifactByteSource : ArtifactByteSource {
 }
 
 sealed class ModelArtifactInstallResult {
+    /**
+     * The artifact was verified and stored. [artifactFile] points at the
+     * verified download's final location; for voice models that extract
+     * successfully the archive is deleted afterwards (only the extracted
+     * runtime files remain), so the file may no longer exist.
+     */
     data class Installed(
         val artifactFile: File,
         val runtimeDirectory: File,
@@ -99,15 +105,15 @@ class ModelArtifactInstaller(
         model: ArtifactDescriptor,
         onProgress: (ModelDownloadProgress) -> Unit = {},
     ): ModelArtifactInstallResult {
-        val directory = model.directory().apply { mkdirs() }
+        val directory = directoryOf(model).apply { mkdirs() }
         val tempFile = File(directory, "${model.artifact.fileName}.download")
         val artifactFile = File(directory, model.artifact.fileName)
-        val runtimeDirectory = model.runtimeDirectory()
+        val runtimeDirectory = runtimeDirectoryOf(model)
         val digest = MessageDigest.getInstance("SHA-256")
         val fallbackTotalBytes = model.sizeMegabytes.toLong() * 1024L * 1024L
         val requiredFreeBytes = fallbackTotalBytes * 2L
         if (availableBytes() < requiredFreeBytes) {
-            model.directory().deleteRecursively()
+            directoryOf(model).deleteRecursively()
             return ModelArtifactInstallResult.InstallFailed(
                 "Not enough free space to download and prepare ${model.name}. Need at least ${requiredFreeBytes / (1024L * 1024L)} MB available.",
             )
@@ -138,7 +144,7 @@ class ModelArtifactInstaller(
 
         val actualSha256 = digest.digest().toHexString()
         if (!actualSha256.equals(model.artifact.sha256, ignoreCase = true)) {
-            model.directory().deleteRecursively()
+            directoryOf(model).deleteRecursively()
             return ModelArtifactInstallResult.ChecksumMismatch(
                 expectedSha256 = model.artifact.sha256,
                 actualSha256 = actualSha256,
@@ -158,15 +164,23 @@ class ModelArtifactInstaller(
 
         if (artifactFile.exists()) artifactFile.delete()
         if (!tempFile.renameTo(artifactFile)) {
-            model.directory().deleteRecursively()
+            directoryOf(model).deleteRecursively()
             return ModelArtifactInstallResult.InstallFailed("Could not move verified download into model directory")
         }
 
         val installState = when (val extraction = extractRuntimeFiles(model, artifactFile, runtimeDirectory)) {
-            RuntimeExtractionResult.Prepared -> ModelInstallState.PreparedForDictation
+            RuntimeExtractionResult.Prepared -> {
+                // The runtime files are verified, so the multi-hundred-MB
+                // archive is dead weight: dictation only reads the extracted
+                // runtime files, and delete/reinstall wipes the whole model
+                // directory anyway. Dropping it roughly halves the per-model
+                // footprint (archive + extraction used to be kept together).
+                artifactFile.delete()
+                ModelInstallState.PreparedForDictation
+            }
             RuntimeExtractionResult.NotPrepared -> ModelInstallState.DownloadedArchive
             is RuntimeExtractionResult.Failed -> {
-                model.directory().deleteRecursively()
+                directoryOf(model).deleteRecursively()
                 return ModelArtifactInstallResult.InstallFailed(extraction.reason)
             }
         }
@@ -178,7 +192,18 @@ class ModelArtifactInstaller(
         )
     }
 
-    fun delete(model: ArtifactDescriptor): Boolean = model.directory().deleteRecursively()
+    fun delete(model: ArtifactDescriptor): Boolean = directoryOf(model).deleteRecursively()
+
+    /**
+     * Deletes a prepared voice model's stored archive. Safe to call at any
+     * time: a missing archive is a no-op, and a model that still needs its
+     * archive (downloaded-only, or extracted without full runtime files) must
+     * simply not be passed here. Lets a startup pass free the archives of
+     * models prepared before archives were deleted right after extraction.
+     */
+    fun deletePreparedArchive(model: ArtifactDescriptor) {
+        File(directoryOf(model), model.artifact.fileName).delete()
+    }
 
     private fun extractRuntimeFiles(
         model: ArtifactDescriptor,
@@ -239,9 +264,9 @@ class ModelArtifactInstaller(
         }
     }
 
-    private fun ArtifactDescriptor.directory(): File = File(modelRootDirectory, id)
+    private fun directoryOf(model: ArtifactDescriptor): File = File(modelRootDirectory, model.id)
 
-    private fun ArtifactDescriptor.runtimeDirectory(): File = File(directory(), "runtime")
+    private fun runtimeDirectoryOf(model: ArtifactDescriptor): File = File(directoryOf(model), "runtime")
 
     private fun ByteArray.toHexString(): String = joinToString(separator = "") { byte -> "%02x".format(byte) }
 

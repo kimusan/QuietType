@@ -30,6 +30,7 @@ import dk.schulz.quiettype.dictation.QuietTypeRecordingService
 import dk.schulz.quiettype.dictation.RecognizerResidency
 import dk.schulz.quiettype.dictation.applyEvent
 import dk.schulz.quiettype.history.DictationHistoryEntry
+import dk.schulz.quiettype.models.ModelCatalog
 import dk.schulz.quiettype.models.ModelCatalogReducer
 import dk.schulz.quiettype.models.ModelCatalogState
 import dk.schulz.quiettype.models.ModelDownloadCoordinator
@@ -81,6 +82,7 @@ class MainActivity : ComponentActivity() {
         val historyStore = graph.historyStore
         appSettings = settingsStore.load()
         historyEntries = historyStore.load()
+        cleanupPreparedModelArchives()
         refreshRuntimeStatus()
         DictationSessionBus.addListener(sessionEventListener)
         downloadCoordinator = ModelDownloadCoordinator(lifecycleScope)
@@ -258,6 +260,22 @@ class MainActivity : ComponentActivity() {
         ).orEmpty()
         return enabledServices.split(':').any { service ->
             service.equals(expected, ignoreCase = true)
+        }
+    }
+
+    /**
+     * Models prepared before archives were deleted right after extraction
+     * still hold their multi-hundred-MB tarball next to the extracted runtime
+     * files. Drop each prepared voice model's archive; the runtime files the
+     * recognizer reads are untouched, and a model that is only downloaded
+     * (no runtime files yet) keeps its archive.
+     */
+    private fun cleanupPreparedModelArchives() {
+        val catalog = ModelCatalog.default()
+        appSettings.preparedModelIds.forEach { modelId ->
+            val model = catalog.modelById(modelId) ?: return@forEach
+            if (model.runtime.requiredFiles.isEmpty()) return@forEach
+            graph.modelInstaller.deletePreparedArchive(model.toArtifactDescriptor())
         }
     }
 

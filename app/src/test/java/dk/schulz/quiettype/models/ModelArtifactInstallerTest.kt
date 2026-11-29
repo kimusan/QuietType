@@ -81,6 +81,10 @@ class ModelArtifactInstallerTest {
         assertTrue(result is ModelArtifactInstallResult.Installed)
         result as ModelArtifactInstallResult.Installed
         assertEquals(ModelInstallState.PreparedForDictation, result.installState)
+        // The verified archive is dropped once the runtime files are
+        // extracted: it halves the per-model footprint and nothing reads it
+        // anymore.
+        assertFalse(result.artifactFile.exists())
     }
 
     @Test
@@ -104,6 +108,42 @@ class ModelArtifactInstallerTest {
         assertTrue(result is ModelArtifactInstallResult.Installed)
         result as ModelArtifactInstallResult.Installed
         assertEquals(ModelInstallState.DownloadedArchive, result.installState)
+        // Without complete runtime files the archive IS the deliverable.
+        assertTrue(result.artifactFile.exists())
+    }
+
+    @Test
+    fun deletePreparedArchiveRemovesOnlyTheArchiveFile() {
+        // A startup pass frees the archive of models prepared before
+        // archives were dropped post-extraction; it must not touch the
+        // extracted runtime files.
+        val archiveBytes = modelArchiveBytes(
+            "sherpa-onnx/encoder.int8.onnx" to "fake encoder".encodeToByteArray(),
+            "sherpa-onnx/decoder.int8.onnx" to "fake decoder".encodeToByteArray(),
+            "sherpa-onnx/joiner.int8.onnx" to "fake joiner".encodeToByteArray(),
+            "sherpa-onnx/tokens.txt" to "<blk>\na\nb\n".encodeToByteArray(),
+        )
+        val model = ModelCatalog.default().recommended.copy(
+            artifact = ModelCatalog.default().recommended.artifact.copy(
+                sha256 = archiveBytes.sha256Hex(),
+            ),
+        )
+        val installer = ModelArtifactInstaller(
+            byteSource = FakeArtifactByteSource(archiveBytes),
+            modelRootDirectory = temporaryFolder.root,
+        )
+        // Simulate a pre-cleanup install: keep a copy of the archive beside
+        // the extracted runtime files.
+        val descriptor = model.toArtifactDescriptor()
+        val installed = installer.install(descriptor)
+        assertTrue(installed is ModelArtifactInstallResult.Installed)
+        val archiveFile = temporaryFolder.root.resolve(model.id).resolve(model.artifact.fileName)
+        archiveFile.writeBytes(archiveBytes)
+
+        installer.deletePreparedArchive(descriptor)
+
+        assertFalse(archiveFile.exists())
+        assertTrue(temporaryFolder.root.resolve(model.id).resolve("runtime/tokens.txt").isFile)
     }
 
     @Test

@@ -29,7 +29,7 @@ QuietType stores a small set of local preferences, such as onboarding completion
 
 ## Model files
 
-ASR models may be downloaded after the user chooses a model. The UI starts explicit HTTPS model downloads, verifies the artifact SHA-256 before storing a downloaded/prepared marker, writes verified artifacts under the app's private `filesDir/models/` directory, unpacks runtime files into a private `runtime/` directory, and deletes those private files when the user deletes a model. The default sherpa-onnx Parakeet TDT v3 int8 archive is locked to a real GitHub release URL and SHA-256 checksum; it supports Danish and other European languages but is a large download. Model licenses and approximate sizes must be shown before download.
+ASR models may be downloaded after the user chooses a model. The UI starts explicit HTTPS model downloads, verifies the artifact SHA-256 before storing a downloaded/prepared marker, writes verified artifacts under the app's private `filesDir/models/` directory, unpacks runtime files into a private `runtime/` directory, and deletes those private files when the user deletes a model. Once the runtime files are verified, the downloaded archive is deleted so the model occupies only its extracted size; correction models keep their artifact file because the engine reads it directly. The default sherpa-onnx Parakeet TDT v3 int8 archive is locked to a real GitHub release URL and SHA-256 checksum; it supports Danish and other European languages but is a large download. Model licenses and approximate sizes must be shown before download.
 
 ## Network
 
