@@ -30,4 +30,18 @@ class ModelDownloadProgressTest {
         assertNull(progress.fraction)
         assertEquals("Downloading Parakeet: 42 MiB", progress.label("Parakeet"))
     }
+
+    @Test
+    fun preparingPhaseShowsIndeterminateState() {
+        val progress = ModelDownloadProgress(
+            modelId = "model",
+            bytesRead = 512L * 1024L * 1024L,
+            totalBytes = 512L * 1024L * 1024L,
+            preparing = true,
+        )
+
+        assertNull(progress.fraction)
+        assertNull(progress.percent)
+        assertEquals("Preparing Parakeet for offline use…", progress.label("Parakeet"))
+    }
 }

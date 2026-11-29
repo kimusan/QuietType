@@ -145,6 +145,17 @@ class ModelArtifactInstaller(
             )
         }
 
+        // Decompressing and extracting a multi-hundred-MB archive can take
+        // minutes; tell the UI before the silent post-download phase starts.
+        onProgress(
+            ModelDownloadProgress(
+                modelId = model.id,
+                bytesRead = totalBytes,
+                totalBytes = totalBytes,
+                preparing = true,
+            ),
+        )
+
         if (artifactFile.exists()) artifactFile.delete()
         if (!tempFile.renameTo(artifactFile)) {
             model.directory().deleteRecursively()

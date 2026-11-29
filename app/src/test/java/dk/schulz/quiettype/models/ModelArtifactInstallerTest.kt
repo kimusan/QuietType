@@ -227,8 +227,9 @@ class ModelArtifactInstallerTest {
         val result = installer.install(model.toArtifactDescriptor(), onProgress = progressEvents::add)
 
         assertTrue(result is ModelArtifactInstallResult.Installed)
-        assertEquals(listOf(50, 100), progressEvents.map { it.percent })
-        assertEquals(listOf(5L, 10L), progressEvents.map { it.bytesRead })
+        assertEquals(listOf(50, 100, null), progressEvents.map { it.percent })
+        assertEquals(listOf(5L, 10L, 10L), progressEvents.map { it.bytesRead })
+        assertEquals(listOf(false, false, true), progressEvents.map { it.preparing })
     }
 
     @Test

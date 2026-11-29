@@ -138,8 +138,12 @@ internal fun QuietTypeModelsScreen(
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
                 Text(
-                    text = progress.percent?.let { stringResource(R.string.models_download_progress_percent, it) }
-                        ?: stringResource(R.string.models_download_progress_receiving),
+                    text = if (progress.preparing) {
+                        stringResource(R.string.models_download_progress_preparing)
+                    } else {
+                        progress.percent?.let { stringResource(R.string.models_download_progress_percent, it) }
+                            ?: stringResource(R.string.models_download_progress_receiving)
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary,
                 )

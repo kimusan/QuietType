@@ -179,6 +179,7 @@
     <string name="models_download_status_title">Model download status</string>
     <string name="models_download_progress_percent">Download progress: %1$d%%</string>
     <string name="models_download_progress_receiving">Download progress: receiving data…</string>
+    <string name="models_download_progress_preparing">Download progress: preparing model for offline use…</string>
     <string name="models_custom_title">Custom speech models</string>
     <string name="models_summary_line">%1$s · %2$s · ~%3$d MB</string>
     <string name="models_chip_selected">Selected</string>
