@@ -58,6 +58,7 @@ data class AppSettings(
     val overlayOffsetXDp: Int,
     val overlayOffsetYDp: Int,
     val overlayColorPreset: OverlayColorPreset,
+    val overlayCollapsed: Boolean = false,
     val hiddenTargets: List<HiddenFieldTarget>,
     val appProfileOverrides: Map<String, String> = emptyMap(),
 ) {
@@ -93,6 +94,7 @@ data class AppSettings(
             overlayOffsetXDp = OverlayPlacementPolicy.DefaultPosition.xDp,
             overlayOffsetYDp = OverlayPlacementPolicy.DefaultPosition.yDp,
             overlayColorPreset = OverlayColorPreset.Teal,
+            overlayCollapsed = false,
             hiddenTargets = emptyList(),
         )
     }
@@ -118,6 +120,7 @@ object AppSettingsCodec {
         AppSettingsKeys.OverlayOffsetXDp to settings.overlayOffsetXDp.toString(),
         AppSettingsKeys.OverlayOffsetYDp to settings.overlayOffsetYDp.toString(),
         AppSettingsKeys.OverlayColorPreset to settings.overlayColorPreset.name,
+        AppSettingsKeys.OverlayCollapsed to settings.overlayCollapsed.toString(),
         AppSettingsKeys.HiddenTargets to encodeHiddenTargets(settings.hiddenTargets),
         AppSettingsKeys.AppProfileOverrides to encodeAppProfileOverrides(settings.appProfileOverrides),
     )
@@ -171,6 +174,8 @@ object AppSettingsCodec {
                 ?: defaults.overlayOffsetYDp,
             overlayColorPreset = values[AppSettingsKeys.OverlayColorPreset]?.let(::decodeOverlayColorPreset)
                 ?: defaults.overlayColorPreset,
+            overlayCollapsed = values[AppSettingsKeys.OverlayCollapsed]?.toBooleanStrictOrNull()
+                ?: defaults.overlayCollapsed,
             hiddenTargets = values[AppSettingsKeys.HiddenTargets]?.let(::decodeHiddenTargets)
                 ?: defaults.hiddenTargets,
             appProfileOverrides = values[AppSettingsKeys.AppProfileOverrides]?.let(::decodeAppProfileOverrides)

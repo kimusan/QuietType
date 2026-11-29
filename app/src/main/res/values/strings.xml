@@ -173,6 +173,8 @@
     <string name="settings_local_dictation_body">All dictation runs locally with on-device models — there is no cloud speech recognition and no way to enable it. The only network use is model downloads you explicitly start on the Models screen.</string>
     <string name="settings_overlay_color_title">Floating button color</string>
     <string name="settings_overlay_color_body">Choose a preset color for the QuietType floating button. Listening still uses red so recording is obvious.</string>
+    <string name="settings_overlay_collapsed_title">Compact mic bubble</string>
+    <string name="settings_overlay_collapsed_body">Show only a small round mic bubble instead of the full control row. Tap or hold it to dictate, drag it to move, and drag up while holding to discard. The Fix and hide buttons are only available in the full overlay.</string>
     <string name="settings_hidden_targets_title">Hidden fields and apps</string>
     <string name="settings_hidden_targets_body">Use the × button on the floating control to hide QuietType for a detected app, screen, or field. Remove entries here to show it again.</string>
     <string name="settings_hidden_targets_empty">No hidden targets yet.</string>

@@ -177,6 +177,15 @@ internal fun QuietTypeSettingsScreen(
             }
         }
 
+        SettingSwitchCard(
+            title = stringResource(R.string.settings_overlay_collapsed_title),
+            body = stringResource(R.string.settings_overlay_collapsed_body),
+            checked = appSettings.overlayCollapsed,
+            onCheckedChange = { collapsed ->
+                onSettingsChange(appSettings.copy(overlayCollapsed = collapsed))
+            },
+        )
+
         SettingsSectionCard(title = stringResource(R.string.settings_hidden_targets_title)) {
             Text(
                 text = stringResource(R.string.settings_hidden_targets_body),

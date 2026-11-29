@@ -122,6 +122,16 @@ class AppSettingsTest {
     }
 
     @Test
+    fun overlayCollapsedRoundTripsAndDefaultsToFalse() {
+        val settings = AppSettings.default().copy(overlayCollapsed = true)
+
+        val restored = AppSettingsCodec.decode(AppSettingsCodec.encode(settings))
+
+        assertTrue(restored.overlayCollapsed)
+        assertFalse(AppSettingsCodec.decode(emptyMap()).overlayCollapsed)
+    }
+
+    @Test
     fun appProfileOverridesRoundTrip() {
         val settings = AppSettings.default().copy(
             appProfileOverrides = mapOf(

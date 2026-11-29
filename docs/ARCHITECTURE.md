@@ -24,6 +24,8 @@ Components:
   - Non-focusable and draggable.
   - Supports hold-to-talk and toggle modes.
   - Saves user position/size/color preferences.
+  - Two shapes: the full control row and an optional compact mic bubble (both draggable; the bubble delays hold-to-talk start so a drag never starts a session).
+  - The default position adapts to the visible keyboard (measured from the accessibility window list); user-dragged positions stay fixed.
 - `TextInjector`
   - Uses accessibility actions to update editable fields.
   - Starts with final-segment insertion for reliability.

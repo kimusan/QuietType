@@ -7,6 +7,7 @@ import android.app.NotificationManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -18,6 +19,7 @@ import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.Toast
 import androidx.annotation.ColorInt
@@ -32,6 +34,7 @@ import dk.schulz.quiettype.dictation.DictationCommand
 import dk.schulz.quiettype.dictation.DictationInteractionController
 import dk.schulz.quiettype.dictation.DictationOrigin
 import dk.schulz.quiettype.dictation.DiscardGesturePolicy
+import dk.schulz.quiettype.dictation.CollapsedOverlayGesturePolicy
 import dk.schulz.quiettype.dictation.DictationSessionBus
 import dk.schulz.quiettype.dictation.DictationSessionEvent
 import dk.schulz.quiettype.dictation.LiveInsertCoalescer
@@ -91,11 +94,13 @@ class QuietTypeAccessibilityService : AccessibilityService() {
             windowManager = windowManager,
             layoutParamsFactory = ::overlayLayoutParams,
             presentationFactory = ::currentOverlayPresentation,
+            collapsedFactory = { settingsStore.load().overlayCollapsed },
             dragTouchListenerFactory = {
                 OverlayMoveTouchListener(
                     windowManager = windowManager,
                     density = resources.displayMetrics.density,
                     onMoved = ::persistOverlayPosition,
+                    onDragActiveChanged = { active -> isOverlayDragActive = active },
                 )
             },
             dictationTouchListenerFactory = {
@@ -107,10 +112,26 @@ class QuietTypeAccessibilityService : AccessibilityService() {
                     density = resources.displayMetrics.density,
                 )
             },
+            collapsedTouchListenerFactory = {
+                CollapsedOverlayTouchListener(
+                    windowManager = windowManager,
+                    handler = mainHandler,
+                    density = resources.displayMetrics.density,
+                    interaction = { settingsStore.load().dictationInteraction },
+                    isRecording = { isDictationRecording },
+                    onDictationCommand = ::handleDictationCommand,
+                    onDiscardHintChanged = { active -> overlayController.setDiscardHintActive(active) },
+                    onMoved = ::persistOverlayPosition,
+                    onDragActiveChanged = { active -> isOverlayDragActive = active },
+                )
+            },
             onFixClicked = ::correctFocusedFieldText,
             onHideClicked = ::confirmHideCurrentTarget,
         )
     }
+    // True while the user drags the overlay (either shape): relayouting the
+    // window mid-drag would snap it back to the persisted position.
+    private var isOverlayDragActive = false
     private val liveInsertCoalescer by lazy {
         LiveInsertCoalescer(
             coalesceMs = LiveInsertCoalescer.DefaultCoalesceMs,
@@ -380,6 +401,19 @@ class QuietTypeAccessibilityService : AccessibilityService() {
 
     private fun showOrUpdateOverlay() {
         overlayController.showOrUpdate()
+        // The default position follows the keyboard: re-apply the layout
+        // when the IME appeared or disappeared while the overlay was
+        // attached. User-dragged positions are never touched, and an
+        // in-flight drag is left alone.
+        if (!isOverlayDragActive && isDefaultOverlayPosition()) {
+            overlayController.updateLayoutIfChanged()
+        }
+    }
+
+    private fun isDefaultOverlayPosition(): Boolean {
+        val settings = settingsStore.load()
+        return OverlayPosition(settings.overlayOffsetXDp, settings.overlayOffsetYDp) ==
+            OverlayPlacementPolicy.DefaultPosition
     }
 
     /**
@@ -1013,10 +1047,33 @@ class QuietTypeAccessibilityService : AccessibilityService() {
         )
     }
 
+    /**
+     * Top edge of the visible IME window in pixels, or null when no IME is
+     * showing. Uses the accessibility window list (the service already
+     * declares flagRetrieveInteractiveWindows) — no new capability needed.
+     */
+    private fun imeTopPx(): Int? = runCatching {
+        val imeWindow = windows.firstOrNull { window ->
+            window.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD
+        } ?: return null
+        val imeBounds = Rect()
+        imeWindow.getBoundsInScreen(imeBounds)
+        if (imeBounds.height() > 0) imeBounds.top else null
+    }.getOrNull()
+
     private fun overlayLayoutParams(): WindowManager.LayoutParams {
         val settings = settingsStore.load()
+        // The default position is IME-inset aware: it sits just above the
+        // keyboard when one is visible, so the bubble never hides behind it.
+        // A user-dragged position passes through untouched.
+        val position = OverlayPlacementPolicy.effectivePosition(
+            persisted = OverlayPosition(settings.overlayOffsetXDp, settings.overlayOffsetYDp),
+            imeTopPx = imeTopPx(),
+            density = resources.displayMetrics.density,
+            screenHeightPx = resources.displayMetrics.heightPixels,
+        )
         val (overlayX, overlayY) = OverlayPlacementPolicy.toPx(
-            position = OverlayPosition(settings.overlayOffsetXDp, settings.overlayOffsetYDp),
+            position = position,
             density = resources.displayMetrics.density,
         )
         return WindowManager.LayoutParams(
@@ -1077,6 +1134,7 @@ class QuietTypeAccessibilityService : AccessibilityService() {
         private val windowManager: WindowManager,
         private val density: Float,
         private val onMoved: (OverlayPosition) -> Unit,
+        private val onDragActiveChanged: (Boolean) -> Unit,
     ) : View.OnTouchListener {
         private var startX = 0
         private var startY = 0
@@ -1091,6 +1149,7 @@ class QuietTypeAccessibilityService : AccessibilityService() {
                     startY = params.y
                     downRawX = event.rawX
                     downRawY = event.rawY
+                    onDragActiveChanged(true)
                     return true
                 }
                 MotionEvent.ACTION_MOVE -> {
@@ -1104,10 +1163,12 @@ class QuietTypeAccessibilityService : AccessibilityService() {
                 MotionEvent.ACTION_UP -> {
                     view.performClick()
                     onMoved(OverlayPlacementPolicy.fromPx(params.x, params.y, density))
+                    onDragActiveChanged(false)
                     return true
                 }
                 MotionEvent.ACTION_CANCEL -> {
                     onMoved(OverlayPlacementPolicy.fromPx(params.x, params.y, density))
+                    onDragActiveChanged(false)
                     return true
                 }
             }
@@ -1181,6 +1242,164 @@ class QuietTypeAccessibilityService : AccessibilityService() {
                 }
             }
             return true
+        }
+    }
+
+    /**
+     * Touch handling for the collapsed mic bubble, which is both mic and
+     * move handle. A press resolves into one of: a drag (reposition), a
+     * hold (hold-to-talk dictation, started after a short delay so a press
+     * that becomes a drag never starts a session), or a tap (the expanded
+     * mic's semantics: hold-to-talk taps start+stop immediately,
+     * tap-to-toggle toggles). While a hold-to-talk recording runs, the
+     * drag-up discard gesture works exactly as on the expanded mic.
+     */
+    private class CollapsedOverlayTouchListener(
+        private val windowManager: WindowManager,
+        private val handler: Handler,
+        private val density: Float,
+        private val interaction: () -> DictationInteraction,
+        private val isRecording: () -> Boolean,
+        private val onDictationCommand: (DictationCommand) -> Unit,
+        private val onDiscardHintChanged: (Boolean) -> Unit,
+        private val onMoved: (OverlayPosition) -> Unit,
+        private val onDragActiveChanged: (Boolean) -> Unit,
+    ) : View.OnTouchListener {
+        private var startX = 0
+        private var startY = 0
+        private var downRawX = 0f
+        private var downRawY = 0f
+        private var pendingStart = false
+        private var startedRecording = false
+        private var isMoving = false
+
+        private val startRunnable = Runnable {
+            if (pendingStart) {
+                pendingStart = false
+                startedRecording = true
+                onDictationCommand(DictationCommand.StartRecording)
+            }
+        }
+
+        override fun onTouch(view: View, event: MotionEvent): Boolean {
+            val params = (view.parent as? View)?.layoutParams as? WindowManager.LayoutParams ?: return false
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    startX = params.x
+                    startY = params.y
+                    downRawX = event.rawX
+                    downRawY = event.rawY
+                    pendingStart = false
+                    startedRecording = false
+                    isMoving = false
+                    // Hold-to-talk starts after a short dwell so a press that
+                    // turns into a drag never opens the microphone.
+                    if (interaction() == DictationInteraction.HoldToTalk && !isRecording()) {
+                        pendingStart = true
+                        handler.postDelayed(startRunnable, CollapsedOverlayGesturePolicy.StartDelayMs)
+                    }
+                    return true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (startedRecording || (isRecording() && interaction() == DictationInteraction.HoldToTalk)) {
+                        // Recording gesture: drag up arms the discard, as on
+                        // the expanded mic.
+                        val armed = DiscardGesturePolicy.shouldDiscard(
+                            interaction = interaction(),
+                            isRecording = isRecording(),
+                            dragUpDp = (downRawY - event.rawY) / density,
+                        )
+                        onDiscardHintChanged(armed)
+                        return true
+                    }
+                    val movedDp = movementDp(event)
+                    if (!isMoving && CollapsedOverlayGesturePolicy.shouldStartMove(movedDp)) {
+                        isMoving = true
+                        if (pendingStart) {
+                            pendingStart = false
+                            handler.removeCallbacks(startRunnable)
+                        }
+                        onDragActiveChanged(true)
+                    }
+                    if (isMoving) {
+                        val dx = (event.rawX - downRawX).toInt()
+                        val dy = (event.rawY - downRawY).toInt()
+                        params.x = (startX - dx).coerceAtLeast(0)
+                        params.y = (startY - dy).coerceAtLeast(0)
+                        windowManager.updateViewLayout(view.parent as View, params)
+                    }
+                    return true
+                }
+                MotionEvent.ACTION_UP -> {
+                    handler.removeCallbacks(startRunnable)
+                    val discard = DiscardGesturePolicy.shouldDiscard(
+                        interaction = interaction(),
+                        isRecording = isRecording(),
+                        dragUpDp = (downRawY - event.rawY) / density,
+                    )
+                    onDiscardHintChanged(false)
+                    when {
+                        isMoving -> {
+                            onMoved(OverlayPlacementPolicy.fromPx(params.x, params.y, density))
+                            onDragActiveChanged(false)
+                        }
+                        discard -> onDictationCommand(DictationCommand.DiscardRecording)
+                        pendingStart -> when (
+                            CollapsedOverlayGesturePolicy.onPendingUp(interaction(), movementDp(event))
+                        ) {
+                            CollapsedOverlayGesturePolicy.PendingUpOutcome.StartAndStop -> {
+                                // Quick tap in hold-to-talk: mirror the
+                                // expanded mic (start, then immediate stop).
+                                onDictationCommand(DictationCommand.StartRecording)
+                                onDictationCommand(DictationCommand.StopRecording)
+                            }
+                            // Tap-to-toggle never has a pending start; a drag
+                            // never reaches this branch.
+                            CollapsedOverlayGesturePolicy.PendingUpOutcome.Toggle ->
+                                onDictationCommand(DictationCommand.ToggleRecording)
+                            CollapsedOverlayGesturePolicy.PendingUpOutcome.PersistPosition -> Unit
+                        }
+                        else -> onDictationCommand(
+                            DictationInteractionController.onButtonUp(
+                                interaction = interaction(),
+                                isRecording = isRecording(),
+                                wasDragging = false,
+                            ),
+                        )
+                    }
+                    pendingStart = false
+                    startedRecording = false
+                    isMoving = false
+                    return true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    handler.removeCallbacks(startRunnable)
+                    onDiscardHintChanged(false)
+                    if (isMoving) {
+                        onMoved(OverlayPlacementPolicy.fromPx(params.x, params.y, density))
+                        onDragActiveChanged(false)
+                    } else {
+                        onDictationCommand(
+                            DictationInteractionController.onButtonUp(
+                                interaction = interaction(),
+                                isRecording = isRecording(),
+                                wasDragging = false,
+                            ),
+                        )
+                    }
+                    pendingStart = false
+                    startedRecording = false
+                    isMoving = false
+                    return true
+                }
+            }
+            return true
+        }
+
+        private fun movementDp(event: MotionEvent): Float {
+            val dx = event.rawX - downRawX
+            val dy = event.rawY - downRawY
+            return kotlin.math.hypot(dx, dy) / density
         }
     }
 
