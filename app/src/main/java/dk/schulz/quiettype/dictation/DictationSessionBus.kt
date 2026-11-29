@@ -50,4 +50,12 @@ sealed interface DictationSessionEvent {
      * state without showing an error or inserting anything.
      */
     data object SessionEnded : DictationSessionEvent
+
+    /**
+     * The user discarded the dictation. The buffer was dropped without
+     * decoding; no transcript will arrive. Live-inserted text is the
+     * listener's to remove (the accessibility service removes the suffix it
+     * inserted, when it can do so safely).
+     */
+    data object SessionDiscarded : DictationSessionEvent
 }

@@ -42,6 +42,11 @@ class QuietTypeRecordingService : Service() {
 
     @Volatile
     private var recordingThread: Thread? = null
+
+    // Set by the discard intent; the worker checks it after the capture loop
+    // and drops the buffer without decoding.
+    @Volatile
+    private var discardRequested = false
     private lateinit var settingsStore: AppSettingsStore
     private val graph: AppGraph get() = (application as QuietTypeApplication).graph
 
@@ -80,6 +85,20 @@ class QuietTypeRecordingService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ActionDiscard) {
+            // Discard behaves like stop for the reader/worker, but the worker
+            // drops the buffer instead of decoding it. A discard arriving
+            // while the final decode already runs simply behaves like stop.
+            discardRequested = true
+            keepRecording.set(false)
+            runCatching { recorder?.stop() }
+            when (RecordingSessionLifecycle.stopIntentAction(hasRunningWorker = recordingThread?.isAlive == true)) {
+                RecordingSessionLifecycle.StopIntentAction.SignalWorkerAndKeepServiceAlive -> notifyStatus(getString(R.string.dictation_status_discarding))
+                RecordingSessionLifecycle.StopIntentAction.StopServiceNow -> stopSelf()
+            }
+            return START_NOT_STICKY
+        }
+
         if (intent?.action == ActionStop) {
             keepRecording.set(false)
             runCatching { recorder?.stop() }
@@ -105,6 +124,8 @@ class QuietTypeRecordingService : Service() {
                 text = getString(R.string.dictation_notification_listening),
                 stopActionTextRes = R.string.dictation_notification_stop,
                 stopActionIntent = stopActionPendingIntent(),
+                discardActionTextRes = R.string.dictation_notification_discard,
+                discardActionIntent = discardActionPendingIntent(),
             ),
         )
         startRecognitionSession()
@@ -136,6 +157,7 @@ class QuietTypeRecordingService : Service() {
         }
 
         keepRecording.set(true)
+        discardRequested = false
         val settings = settingsStore.load()
 
         // Open the microphone before the model loads so the first words are not
@@ -254,6 +276,13 @@ class QuietTypeRecordingService : Service() {
                 speechTracker = speechTracker,
                 metrics = metrics,
             )
+            if (discardRequested) {
+                // The user dragged the mic to discard (or tapped the
+                // notification's Discard): the buffer is dropped without a
+                // final decode and nothing is inserted.
+                DictationSessionBus.publish(DictationSessionEvent.SessionDiscarded)
+                return
+            }
             if (audioChunks.isEmpty()) {
                 publishSessionFailed(getString(R.string.dictation_failed_no_speech))
                 return
@@ -379,6 +408,10 @@ class QuietTypeRecordingService : Service() {
             while (true) {
                 val chunk = earlyCapture.pollChunk(0) ?: break
                 feed(chunk)
+            }
+            if (discardRequested) {
+                DictationSessionBus.publish(DictationSessionEvent.SessionDiscarded)
+                return
             }
             metrics.droppedAudioMs =
                 earlyCapture.droppedSamples() * 1000.0 / SherpaRuntimeConfig.SampleRateHz
@@ -597,10 +630,18 @@ class QuietTypeRecordingService : Service() {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
+    private fun discardActionPendingIntent(): PendingIntent = PendingIntent.getService(
+        this,
+        1,
+        discardIntent(this),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
     companion object {
         private const val ChannelId = "quiettype_dictation"
         private const val NotificationId = 1001
         private const val ActionStop = "dk.schulz.quiettype.action.STOP_RECORDING"
+        private const val ActionDiscard = "dk.schulz.quiettype.action.DISCARD_RECORDING"
 
         // How long the decode loop waits for the next mic chunk before
         // re-checking the recording flag.
@@ -614,6 +655,9 @@ class QuietTypeRecordingService : Service() {
         fun startIntent(context: Context): Intent = Intent(context, QuietTypeRecordingService::class.java)
         fun stopIntent(context: Context): Intent = Intent(context, QuietTypeRecordingService::class.java).apply {
             action = ActionStop
+        }
+        fun discardIntent(context: Context): Intent = Intent(context, QuietTypeRecordingService::class.java).apply {
+            action = ActionDiscard
         }
     }
 }

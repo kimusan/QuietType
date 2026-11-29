@@ -67,4 +67,10 @@ fun DictationSessionState.applyEvent(event: DictationSessionEvent): DictationSes
         isRecording = false,
         isProcessing = false,
     )
+
+    is DictationSessionEvent.SessionDiscarded -> copy(
+        isRecording = false,
+        isProcessing = false,
+        latestPartialTranscript = "",
+    )
 }

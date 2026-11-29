@@ -39,10 +39,14 @@ fun Context.buildQuietTypeNotification(
     channelId: String,
     titleRes: Int,
     text: String,
-    // When both are set the notification grows a Stop action, so dictation
-    // can be ended from the notification without reaching the overlay.
+    // When set the notification grows a Stop action, so dictation can be
+    // ended from the notification without reaching the overlay.
     stopActionTextRes: Int? = null,
     stopActionIntent: PendingIntent? = null,
+    // Discard ends the session and drops the buffer without inserting —
+    // the cancel path for tap-to-toggle users, who have no hold gesture.
+    discardActionTextRes: Int? = null,
+    discardActionIntent: PendingIntent? = null,
 ): Notification = NotificationCompat.Builder(this, channelId)
     .setSmallIcon(R.drawable.ic_launcher_foreground)
     .setContentTitle(getString(titleRes))
@@ -52,6 +56,9 @@ fun Context.buildQuietTypeNotification(
     .apply {
         if (stopActionTextRes != null && stopActionIntent != null) {
             addAction(0, getString(stopActionTextRes), stopActionIntent)
+        }
+        if (discardActionTextRes != null && discardActionIntent != null) {
+            addAction(0, getString(discardActionTextRes), discardActionIntent)
         }
     }
     .build()

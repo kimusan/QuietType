@@ -29,6 +29,7 @@ import dk.schulz.quiettype.correction.CorrectionPipeline
 import dk.schulz.quiettype.correction.LlamaModelCorrectionEngine
 import dk.schulz.quiettype.dictation.DictationCommand
 import dk.schulz.quiettype.dictation.DictationInteractionController
+import dk.schulz.quiettype.dictation.DiscardGesturePolicy
 import dk.schulz.quiettype.dictation.DictationSessionBus
 import dk.schulz.quiettype.dictation.DictationSessionEvent
 import dk.schulz.quiettype.dictation.LiveInsertCoalescer
@@ -70,7 +71,7 @@ class QuietTypeAccessibilityService : AccessibilityService() {
     // normal field shows the overlay again, so the toast re-fires on the
     // next sensitive field.
     private var surfacingTarget: FocusedFieldSnapshot? = null
-    private val overlayController by lazy {
+    private val overlayController: OverlayViewController by lazy {
         OverlayViewController(
             context = this,
             windowManager = windowManager,
@@ -88,6 +89,8 @@ class QuietTypeAccessibilityService : AccessibilityService() {
                     onDictationCommand = ::handleDictationCommand,
                     interaction = { settingsStore.load().dictationInteraction },
                     isRecording = { isDictationRecording },
+                    onDiscardHintChanged = { active -> overlayController.setDiscardHintActive(active) },
+                    density = resources.displayMetrics.density,
                 )
             },
             onFixClicked = ::correctFocusedFieldText,
@@ -99,14 +102,49 @@ class QuietTypeAccessibilityService : AccessibilityService() {
             coalesceMs = LiveInsertCoalescer.DefaultCoalesceMs,
             post = { runnable, delayMs -> mainHandler.postDelayed(runnable, delayMs) },
             cancel = { runnable -> mainHandler.removeCallbacks(runnable) },
-            insert = { text -> insertTranscriptIntoFocusedField(text, recordHistory = false) },
+            insert = { text ->
+                // Snapshots bracket every live insert so a discarded session
+                // can restore exactly the pre-session field text.
+                if (liveSessionStartFieldText == null) {
+                    liveSessionStartFieldText = currentFocusedFieldText()
+                }
+                insertTranscriptIntoFocusedField(text, recordHistory = false)
+                liveLastFieldText = currentFocusedFieldText()
+            },
         )
+    }
+    // Field text before the first live insert of the session and after the
+    // most recent one; reset on SessionStarted. A discard restores the start
+    // snapshot only while the field still equals the last snapshot — any
+    // user edit in between means the text is no longer ours to rewrite.
+    private var liveSessionStartFieldText: String? = null
+    private var liveLastFieldText: String? = null
+
+    private fun currentFocusedFieldText(): String? {
+        val focusedNode = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return null
+        try {
+            return focusedNode.text?.toString()
+        } finally {
+            focusedNode.recycle()
+        }
     }
     private val sessionEventListener: (DictationSessionEvent) -> Unit = { event ->
         when (event) {
             is DictationSessionEvent.SessionStarted -> {
                 isDictationRecording = true
                 isDictationProcessing = false
+                liveSessionStartFieldText = null
+                liveLastFieldText = null
+                keepActiveOverlayVisible()
+            }
+            is DictationSessionEvent.SessionDiscarded -> {
+                isDictationRecording = false
+                isDictationProcessing = false
+                // The pending coalesced text is part of what was discarded.
+                liveInsertCoalescer.discard()
+                restoreFieldBeforeLiveInserts()
+                vibrateFeedback(success = false)
+                showToast(getString(R.string.dictation_discarded))
                 keepActiveOverlayVisible()
             }
             is DictationSessionEvent.SessionFailed -> {
@@ -611,6 +649,45 @@ class QuietTypeAccessibilityService : AccessibilityService() {
             } else {
                 startDictationRecording()
             }
+            DictationCommand.DiscardRecording -> discardDictationRecording()
+        }
+    }
+
+    private fun discardDictationRecording() {
+        if (!isDictationRecording) return
+        runCatching { startService(QuietTypeRecordingService.discardIntent(this)) }
+        // Optimistic, like the stop path; the SessionDiscarded event lands
+        // the live-text restore and the toast.
+        isDictationRecording = false
+        isDictationProcessing = false
+        keepActiveOverlayVisible()
+    }
+
+    /**
+     * Restores the pre-session field text after a discard, but only when the
+     * field still matches the post-insert snapshot — the user editing (or an
+     * app transforming) the text meanwhile forfeits the restore, the same
+     * never-destroy rule as the correction path.
+     */
+    private fun restoreFieldBeforeLiveInserts() {
+        val startText = liveSessionStartFieldText
+        val lastText = liveLastFieldText
+        liveSessionStartFieldText = null
+        liveLastFieldText = null
+        if (startText == null || lastText == null || startText == lastText) return
+        val focusedNode = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return
+        try {
+            val currentText = focusedNode.text?.toString().orEmpty()
+            if (currentText != lastText) return
+            val arguments = Bundle().apply {
+                putCharSequence(
+                    AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
+                    startText,
+                )
+            }
+            focusedNode.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, arguments)
+        } finally {
+            focusedNode.recycle()
         }
     }
 
@@ -804,10 +881,15 @@ class QuietTypeAccessibilityService : AccessibilityService() {
         private val onDictationCommand: (DictationCommand) -> Unit,
         private val interaction: () -> DictationInteraction,
         private val isRecording: () -> Boolean,
+        private val onDiscardHintChanged: (Boolean) -> Unit,
+        private val density: Float,
     ) : View.OnTouchListener {
+        private var downRawY = 0f
+
         override fun onTouch(view: View, event: MotionEvent): Boolean {
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    downRawY = event.rawY
                     onDictationCommand(
                         DictationInteractionController.onButtonDown(
                             interaction = interaction(),
@@ -816,8 +898,29 @@ class QuietTypeAccessibilityService : AccessibilityService() {
                     )
                     return true
                 }
+                MotionEvent.ACTION_MOVE -> {
+                    // Dragging the held mic upward arms the discard; the hint
+                    // tells the user what the release will do.
+                    val armed = DiscardGesturePolicy.shouldDiscard(
+                        interaction = interaction(),
+                        isRecording = isRecording(),
+                        dragUpDp = (downRawY - event.rawY) / density,
+                    )
+                    onDiscardHintChanged(armed)
+                    return true
+                }
                 MotionEvent.ACTION_UP -> {
                     view.performClick()
+                    val discard = DiscardGesturePolicy.shouldDiscard(
+                        interaction = interaction(),
+                        isRecording = isRecording(),
+                        dragUpDp = (downRawY - event.rawY) / density,
+                    )
+                    onDiscardHintChanged(false)
+                    if (discard) {
+                        onDictationCommand(DictationCommand.DiscardRecording)
+                        return true
+                    }
                     onDictationCommand(
                         DictationInteractionController.onButtonUp(
                             interaction = interaction(),
@@ -828,6 +931,7 @@ class QuietTypeAccessibilityService : AccessibilityService() {
                     return true
                 }
                 MotionEvent.ACTION_CANCEL -> {
+                    onDiscardHintChanged(false)
                     onDictationCommand(
                         DictationInteractionController.onButtonUp(
                             interaction = interaction(),

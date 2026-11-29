@@ -94,6 +94,10 @@
     <string name="models_download_cancelled">Download cancelled. Nothing was installed; tap Download to start over.</string>
     <string name="models_storage_title">Storage used</string>
     <string name="models_storage_used_mb">Downloaded models use %1$.1f MB of device storage. This is measured on disk after extraction, not the compressed download size.</string>
+    <string name="dictation_notification_discard">Discard</string>
+    <string name="dictation_status_discarding">Discarding dictation…</string>
+    <string name="dictation_discarded">Dictation discarded — nothing was kept.</string>
+    <string name="overlay_discard_hint">Release to discard</string>
     <string name="dictation_notification_title">QuietType dictation</string>
     <string name="dictation_notification_channel_name">QuietType dictation</string>
     <string name="dictation_notification_channel_description">Shows when QuietType microphone capture is active.</string>

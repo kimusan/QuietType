@@ -38,6 +38,7 @@ internal class OverlayViewController(
     private val density = context.resources.displayMetrics.density
     private var container: LinearLayout? = null
     private var micLabel: TextView? = null
+    private var discardHintActive = false
 
     fun showOrUpdate() {
         val existing = container
@@ -87,6 +88,18 @@ internal class OverlayViewController(
         }
         container = null
         micLabel = null
+        discardHintActive = false
+    }
+
+    /**
+     * While the user drags the held mic past the discard threshold, the mic
+     * label switches to the discard hint so the release is an informed
+     * decision; any state change restores the normal label.
+     */
+    fun setDiscardHintActive(active: Boolean) {
+        if (discardHintActive == active) return
+        discardHintActive = active
+        container?.let(::updatePresentation)
     }
 
     private fun updatePresentation(view: LinearLayout) {
@@ -98,8 +111,13 @@ internal class OverlayViewController(
         }
         view.contentDescription = presentation.label
         micLabel?.apply {
-            text = presentation.label
-            contentDescription = presentation.label
+            val label = if (discardHintActive) {
+                context.getString(R.string.overlay_discard_hint)
+            } else {
+                presentation.label
+            }
+            text = label
+            contentDescription = label
         }
         // Fix is always available: without a correction model it runs the
         // built-in deterministic cleanup, and the result toast names the
