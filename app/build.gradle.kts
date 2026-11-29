@@ -111,6 +111,17 @@ android {
     }
 
     buildTypes {
+        debug {
+            // GitHub-hosted runners mint a fresh ~/.android/debug.keystore on
+            // every run, so successive pre-release APKs have different
+            // signatures and the device refuses to install them over each
+            // other (forcing an uninstall that wipes downloaded models). When
+            // a keystore.properties exists (CI restores it from a secret),
+            // sign debug builds with that persistent key instead.
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true

@@ -34,6 +34,21 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
 
+      - name: Restore pre-release signing key
+        # Runners mint a fresh debug keystore per run, which made every tag's
+        # APK a signature mismatch the device refuses to install as an update.
+        # keystore.properties + the key from the repo secret keep the
+        # pre-release channel signature-stable; app/build.gradle.kts signs the
+        # debug build with it when the properties file exists.
+        env:
+          PRERELEASE_KEYSTORE_B64: ${{ secrets.PRERELEASE_KEYSTORE_B64 }}
+          PRERELEASE_STORE_PASSWORD: ${{ secrets.PRERELEASE_STORE_PASSWORD }}
+          PRERELEASE_KEY_PASSWORD: ${{ secrets.PRERELEASE_KEY_PASSWORD }}
+        run: |
+          echo "$PRERELEASE_KEYSTORE_B64" | base64 -d > quiettype-prerelease.keystore
+          printf 'storeFile=quiettype-prerelease.keystore\nstorePassword=%s\nkeyAlias=quiettype\nkeyPassword=%s\n' \
+            "$PRERELEASE_STORE_PASSWORD" "$PRERELEASE_KEY_PASSWORD" > keystore.properties
+
       # Same gate as CI: a tag must not ship an APK from a red build.
       - name: Full gate
         run: ./gradlew testDebugUnitTest lintDebug assembleDebug --stacktrace
