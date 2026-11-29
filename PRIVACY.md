@@ -23,6 +23,10 @@ Dictated text is inserted into the user's chosen input field. The Accessibility 
 
 QuietType includes an AccessibilityService registration so users can enable the keyboard-adjacent dictation mode from Android settings. This capability is needed to detect focused editable fields and place a mic control next to the normal keyboard. The service looks at accessibility metadata needed to decide whether a focused node is editable or password/sensitive. It reads the focused field text only when inserting an explicit final dictation result. It hides or disables the overlay for sensitive fields by default.
 
+## Voice keyboard (input method)
+
+QuietType also offers an optional voice keyboard (`InputMethodService`) enabled separately in Android settings. It shows a mic button and a status line, runs the same on-device recognition (no new data flows — the transcript never leaves the device or the app process), and inserts text through the standard input-framework connection. Live text appears as composing ghost text; the final transcript is committed directly. Dictations are tagged with the surface that started them, so a keyboard session is never also inserted through the accessibility service and vice versa. When accessibility insertion fails in an app, QuietType may offer opening the system keyboard picker to switch to the voice keyboard for that app; the offer is shown at most once per app.
+
 ## Local preferences
 
 QuietType stores a small set of local preferences, such as onboarding completion and settings for dictation interaction, local-dictation-only mode, sensitive-field behavior, selected model ID, and model install markers. These preferences stay in the app's private storage and Android backup is disabled for the app.

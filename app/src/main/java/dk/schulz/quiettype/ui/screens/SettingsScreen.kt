@@ -53,6 +53,7 @@ internal fun QuietTypeSettingsScreen(
     dictationState: DictationSessionState,
     onSettingsChange: (AppSettings) -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
+    onOpenImeSettings: () -> Unit,
     onRequestMicrophonePermission: () -> Unit,
     onStartRecordingShell: () -> Unit,
     onStopRecordingShell: () -> Unit,
@@ -227,6 +228,9 @@ internal fun QuietTypeSettingsScreen(
                         else R.string.settings_enable_accessibility_service,
                     ),
                 )
+            }
+            OutlinedButton(onClick = onOpenImeSettings, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.settings_enable_ime))
             }
             if (!dictationState.hasMicrophonePermission) {
                 OutlinedButton(onClick = onRequestMicrophonePermission, modifier = Modifier.fillMaxWidth()) {

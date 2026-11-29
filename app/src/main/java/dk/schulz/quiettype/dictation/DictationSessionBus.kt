@@ -37,8 +37,24 @@ object DictationSessionBus {
     private fun handler(): Handler = mainHandler ?: Handler(Looper.getMainLooper()).also { mainHandler = it }
 }
 
+/**
+ * Which surface started a dictation session. The publisher routes text by
+ * origin: the accessibility overlay inserts with ACTION_SET_TEXT, the IME
+ * commits through its InputConnection, the in-app shell displays in the UI.
+ * Without this, a dictation started from the keyboard would be inserted
+ * twice — once by the IME and once by the still-running overlay.
+ */
+enum class DictationOrigin {
+    Overlay,
+    Ime,
+    Shell,
+}
+
 sealed interface DictationSessionEvent {
-    data class SessionStarted(val modelName: String) : DictationSessionEvent
+    data class SessionStarted(
+        val modelName: String,
+        val origin: DictationOrigin = DictationOrigin.Overlay,
+    ) : DictationSessionEvent
     data class SessionFailed(val reason: String) : DictationSessionEvent
     data class FinalTranscript(val transcript: String) : DictationSessionEvent
     data class LiveTranscript(val transcript: String) : DictationSessionEvent

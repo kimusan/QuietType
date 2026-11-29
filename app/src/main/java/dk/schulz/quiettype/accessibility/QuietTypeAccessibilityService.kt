@@ -18,6 +18,7 @@ import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.inputmethod.InputMethodManager
 import android.widget.Toast
 import androidx.annotation.ColorInt
 import androidx.core.content.ContextCompat
@@ -29,6 +30,7 @@ import dk.schulz.quiettype.correction.CorrectionPipeline
 import dk.schulz.quiettype.correction.LlamaModelCorrectionEngine
 import dk.schulz.quiettype.dictation.DictationCommand
 import dk.schulz.quiettype.dictation.DictationInteractionController
+import dk.schulz.quiettype.dictation.DictationOrigin
 import dk.schulz.quiettype.dictation.DiscardGesturePolicy
 import dk.schulz.quiettype.dictation.DictationSessionBus
 import dk.schulz.quiettype.dictation.DictationSessionEvent
@@ -71,6 +73,9 @@ class QuietTypeAccessibilityService : AccessibilityService() {
     // normal field shows the overlay again, so the toast re-fires on the
     // next sensitive field.
     private var surfacingTarget: FocusedFieldSnapshot? = null
+    // Packages already offered the keyboard switch after an insertion
+    // failure; in-memory so the offer re-appears after a service restart.
+    private val imeSwitchOfferedPackages = mutableSetOf<String>()
     private val overlayController: OverlayViewController by lazy {
         OverlayViewController(
             context = this,
@@ -128,56 +133,76 @@ class QuietTypeAccessibilityService : AccessibilityService() {
             focusedNode.recycle()
         }
     }
+
+    // Origin of the in-flight session; only the surface that started a
+    // dictation may insert its text. An IME session (the QuietType keyboard
+    // commits through its InputConnection) must not be double-inserted here,
+    // and its live text must not be coalesced into the field either.
+    private var sessionOrigin: DictationOrigin? = null
+
     private val sessionEventListener: (DictationSessionEvent) -> Unit = { event ->
         when (event) {
             is DictationSessionEvent.SessionStarted -> {
-                isDictationRecording = true
+                sessionOrigin = event.origin
+                isDictationRecording = event.origin != DictationOrigin.Ime
                 isDictationProcessing = false
                 liveSessionStartFieldText = null
                 liveLastFieldText = null
                 keepActiveOverlayVisible()
             }
             is DictationSessionEvent.SessionDiscarded -> {
-                isDictationRecording = false
-                isDictationProcessing = false
-                // The pending coalesced text is part of what was discarded.
-                liveInsertCoalescer.discard()
-                restoreFieldBeforeLiveInserts()
-                vibrateFeedback(success = false)
-                showToast(getString(R.string.dictation_discarded))
+                if (sessionOrigin != DictationOrigin.Ime) {
+                    isDictationRecording = false
+                    isDictationProcessing = false
+                    // The pending coalesced text is part of what was discarded.
+                    liveInsertCoalescer.discard()
+                    restoreFieldBeforeLiveInserts()
+                    vibrateFeedback(success = false)
+                    showToast(getString(R.string.dictation_discarded))
+                }
                 keepActiveOverlayVisible()
             }
             is DictationSessionEvent.SessionFailed -> {
-                // Insert any coalesced live text before reporting the failure
-                // so already-recognized words are not lost.
-                liveInsertCoalescer.flushNow()
-                isDictationRecording = false
-                isDictationProcessing = false
-                keepActiveOverlayVisible()
-                vibrateFeedback(success = false)
-                showToast(event.reason)
+                if (sessionOrigin != DictationOrigin.Ime) {
+                    // Insert any coalesced live text before reporting the failure
+                    // so already-recognized words are not lost.
+                    liveInsertCoalescer.flushNow()
+                    isDictationRecording = false
+                    isDictationProcessing = false
+                    keepActiveOverlayVisible()
+                    vibrateFeedback(success = false)
+                    showToast(event.reason)
+                }
             }
             is DictationSessionEvent.ProcessingStateChanged -> {
-                isDictationProcessing = event.isProcessing
-                keepActiveOverlayVisible()
+                if (sessionOrigin != DictationOrigin.Ime) {
+                    isDictationProcessing = event.isProcessing
+                    keepActiveOverlayVisible()
+                }
             }
             is DictationSessionEvent.FinalTranscript -> {
-                isDictationProcessing = false
-                keepActiveOverlayVisible()
-                // Order matters: coalesced live text precedes the final delta.
-                liveInsertCoalescer.flushNow()
-                insertTranscriptIntoFocusedField(event.transcript, recordHistory = true)
+                if (sessionOrigin != DictationOrigin.Ime) {
+                    isDictationProcessing = false
+                    keepActiveOverlayVisible()
+                    // Order matters: coalesced live text precedes the final delta.
+                    liveInsertCoalescer.flushNow()
+                    insertTranscriptIntoFocusedField(event.transcript, recordHistory = true)
+                }
             }
             is DictationSessionEvent.LiveTranscript ->
-                liveInsertCoalescer.onLiveSegment(event.transcript)
+                if (sessionOrigin != DictationOrigin.Ime) {
+                    liveInsertCoalescer.onLiveSegment(event.transcript)
+                }
 
             is DictationSessionEvent.SessionEnded -> {
-                // Everything was committed live; insert whatever is still
-                // coalesced before clearing the recording state.
-                liveInsertCoalescer.flushNow()
-                isDictationRecording = false
-                isDictationProcessing = false
-                keepActiveOverlayVisible()
+                if (sessionOrigin != DictationOrigin.Ime) {
+                    // Everything was committed live; insert whatever is still
+                    // coalesced before clearing the recording state.
+                    liveInsertCoalescer.flushNow()
+                    isDictationRecording = false
+                    isDictationProcessing = false
+                    keepActiveOverlayVisible()
+                }
             }
         }
     }
@@ -604,6 +629,31 @@ class QuietTypeAccessibilityService : AccessibilityService() {
                 },
             ),
         )
+        // The transcript is safe on the clipboard; now offer the sturdier
+        // path for THIS app, at most once per package per service lifetime.
+        offerImeSwitch()
+    }
+
+    /**
+     * When accessibility insertion fails in an app, the QuietType keyboard
+     * commits through the input framework instead. The offer opens the
+     * system keyboard picker (apps cannot switch keyboards themselves) and
+     * is shown at most once per app package.
+     */
+    private fun offerImeSwitch() {
+        val packageName = lastFocusedSnapshot?.packageName ?: return
+        if (!imeSwitchOfferedPackages.add(packageName)) return
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(getString(R.string.ime_switch_title))
+            .setMessage(getString(R.string.ime_switch_body))
+            .setNegativeButton(getString(R.string.ime_switch_not_now), null)
+            .setPositiveButton(getString(R.string.ime_switch_confirm)) { _, _ ->
+                runCatching {
+                    getSystemService(InputMethodManager::class.java).showInputMethodPicker()
+                }
+            }
+            .create()
+        runCatching { dialog.show() }
     }
 
     private fun showToast(message: String) {
@@ -700,7 +750,7 @@ class QuietTypeAccessibilityService : AccessibilityService() {
         runCatching {
             ContextCompat.startForegroundService(
                 this,
-                QuietTypeRecordingService.startIntent(this),
+                QuietTypeRecordingService.startIntent(this, DictationOrigin.Overlay),
             )
         }.onSuccess {
             isDictationRecording = true

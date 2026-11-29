@@ -128,7 +128,7 @@ class QuietTypeRecordingService : Service() {
                 discardActionIntent = discardActionPendingIntent(),
             ),
         )
-        startRecognitionSession()
+        startRecognitionSession(originFromIntent(intent))
         return START_NOT_STICKY
     }
 
@@ -140,7 +140,7 @@ class QuietTypeRecordingService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     @SuppressLint("MissingPermission")
-    private fun startRecognitionSession() {
+    private fun startRecognitionSession(origin: DictationOrigin) {
         if (recordingThread?.isAlive == true || !hasMicrophonePermission()) return
         val model = ModelCatalog.default().modelById(settingsStore.load().selectedModelId)
         if (model == null) {
@@ -159,7 +159,6 @@ class QuietTypeRecordingService : Service() {
         keepRecording.set(true)
         discardRequested = false
         val settings = settingsStore.load()
-
         // Open the microphone before the model loads so the first words are not
         // lost; the early capture hands its recorder and buffered audio to the
         // recognition loop once the recognizer is ready.
@@ -173,7 +172,7 @@ class QuietTypeRecordingService : Service() {
         }
         val micOpenMs = System.nanoTime() / 1_000_000.0 - micOpenStartMs
         recorder = earlyCapture.requireAudioRecord()
-        publishSessionStarted(model.name)
+        publishSessionStarted(model.name, origin)
 
         recordingThread = Thread({
             when (model.runtime.kind) {
@@ -219,8 +218,8 @@ class QuietTypeRecordingService : Service() {
             null
         }
 
-    private fun publishSessionStarted(modelName: String) {
-        DictationSessionBus.publish(DictationSessionEvent.SessionStarted(modelName))
+    private fun publishSessionStarted(modelName: String, origin: DictationOrigin) {
+        DictationSessionBus.publish(DictationSessionEvent.SessionStarted(modelName, origin))
     }
 
     @SuppressLint("MissingPermission")
@@ -623,6 +622,11 @@ class QuietTypeRecordingService : Service() {
         )
     }
 
+    private fun originFromIntent(intent: Intent?): DictationOrigin =
+        intent?.getStringExtra(ExtraOrigin)
+            ?.let { name -> DictationOrigin.entries.firstOrNull { it.name == name } }
+            ?: DictationOrigin.Overlay
+
     private fun stopActionPendingIntent(): PendingIntent = PendingIntent.getService(
         this,
         0,
@@ -642,6 +646,7 @@ class QuietTypeRecordingService : Service() {
         private const val NotificationId = 1001
         private const val ActionStop = "dk.schulz.quiettype.action.STOP_RECORDING"
         private const val ActionDiscard = "dk.schulz.quiettype.action.DISCARD_RECORDING"
+        private const val ExtraOrigin = "dk.schulz.quiettype.extra.DICTATION_ORIGIN"
 
         // How long the decode loop waits for the next mic chunk before
         // re-checking the recording flag.
@@ -652,7 +657,10 @@ class QuietTypeRecordingService : Service() {
         @Volatile
         private var memoryCallbacksRegistered = false
 
-        fun startIntent(context: Context): Intent = Intent(context, QuietTypeRecordingService::class.java)
+        fun startIntent(context: Context, origin: DictationOrigin): Intent =
+            Intent(context, QuietTypeRecordingService::class.java).apply {
+                putExtra(ExtraOrigin, origin.name)
+            }
         fun stopIntent(context: Context): Intent = Intent(context, QuietTypeRecordingService::class.java).apply {
             action = ActionStop
         }

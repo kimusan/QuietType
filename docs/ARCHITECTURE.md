@@ -39,7 +39,7 @@ Tradeoffs:
 
 ### 2. Fallback mode: QuietType IME
 
-An `InputMethodService` cannot appear alongside another keyboard, but it provides the most reliable text insertion API.
+An `InputMethodService` cannot appear alongside another keyboard, but it provides the most reliable text insertion API. **Implemented** (`QuietTypeImeService`): a mic button + status panel; sessions are origin-tagged so the accessibility overlay never double-inserts keyboard dictations, and an accessibility insertion failure offers switching to this keyboard via the system picker.
 
 Components:
 

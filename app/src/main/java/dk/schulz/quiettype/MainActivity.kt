@@ -26,6 +26,7 @@ import dk.schulz.quiettype.correction.CorrectionModel
 import dk.schulz.quiettype.correction.CorrectionModelCatalog
 import dk.schulz.quiettype.correction.toArtifactDescriptor
 import dk.schulz.quiettype.dictation.DictationBlockReason
+import dk.schulz.quiettype.dictation.DictationOrigin
 import dk.schulz.quiettype.dictation.DictationSessionBus
 import dk.schulz.quiettype.dictation.DictationSessionEvent
 import dk.schulz.quiettype.dictation.DictationSessionState
@@ -143,6 +144,9 @@ class MainActivity : ComponentActivity() {
                     onSettingsChange = ::saveSettings,
                     onOpenAccessibilitySettings = {
                         startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                    },
+                    onOpenImeSettings = {
+                        startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
                     },
                     onRequestMicrophonePermission = {
                         microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
@@ -275,7 +279,7 @@ class MainActivity : ComponentActivity() {
         runCatching {
             ContextCompat.startForegroundService(
                 this,
-                QuietTypeRecordingService.startIntent(this),
+                QuietTypeRecordingService.startIntent(this, DictationOrigin.Shell),
             )
         }.onFailure { error ->
             dictationState = dictationState.copy(

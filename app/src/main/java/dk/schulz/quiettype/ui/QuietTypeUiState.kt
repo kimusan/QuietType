@@ -29,6 +29,7 @@ data class QuietTypeUiState(
 class QuietTypeUiEvents(
     val onSettingsChange: (AppSettings) -> Unit = {},
     val onOpenAccessibilitySettings: () -> Unit = {},
+    val onOpenImeSettings: () -> Unit = {},
     val onRequestMicrophonePermission: () -> Unit = {},
     val onRequestNotificationPermission: () -> Unit = {},
     val onStartRecordingShell: () -> Unit = {},

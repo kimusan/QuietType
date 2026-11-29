@@ -160,6 +160,7 @@ fun QuietTypeHomeScreen(
                             dictationState = dictationState,
                             onSettingsChange = events.onSettingsChange,
                             onOpenAccessibilitySettings = events.onOpenAccessibilitySettings,
+                            onOpenImeSettings = events.onOpenImeSettings,
                             onRequestMicrophonePermission = events.onRequestMicrophonePermission,
                             onStartRecordingShell = events.onStartRecordingShell,
                             onStopRecordingShell = events.onStopRecordingShell,
