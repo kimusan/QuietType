@@ -120,4 +120,36 @@ class AppSettingsTest {
 
         assertEquals(settings.hiddenTargets, restored.hiddenTargets)
     }
+
+    @Test
+    fun appProfileOverridesRoundTrip() {
+        val settings = AppSettings.default().copy(
+            appProfileOverrides = mapOf(
+                "com.example.chat" to "da-multilingual",
+                "com.other.app" to "en-fast",
+            ),
+        )
+
+        val restored = AppSettingsCodec.decode(AppSettingsCodec.encode(settings))
+
+        assertEquals(settings.appProfileOverrides, restored.appProfileOverrides)
+        assertTrue(AppSettingsCodec.decode(emptyMap()).appProfileOverrides.isEmpty())
+    }
+
+    @Test
+    fun appProfileOverrideHelpersReplaceAndRemove() {
+        val base = AppSettings.default()
+
+        val assigned = base
+            .withAppProfileOverride("com.example.chat", "da-multilingual")
+            .withAppProfileOverride("com.other.app", "en-fast")
+        assertEquals(mapOf("com.example.chat" to "da-multilingual", "com.other.app" to "en-fast"), assigned.appProfileOverrides)
+
+        val reassigned = assigned.withAppProfileOverride("com.example.chat", "en-fast")
+        assertEquals("en-fast", reassigned.appProfileOverrides["com.example.chat"])
+        assertEquals(2, reassigned.appProfileOverrides.size)
+
+        val removed = reassigned.withoutAppProfileOverride("com.example.chat")
+        assertEquals(mapOf("com.other.app" to "en-fast"), removed.appProfileOverrides)
+    }
 }

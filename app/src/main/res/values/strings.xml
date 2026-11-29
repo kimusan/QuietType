@@ -175,6 +175,14 @@
     <string name="settings_hidden_targets_title">Hidden fields and apps</string>
     <string name="settings_hidden_targets_body">Use the × button on the floating control to hide QuietType for a detected app, screen, or field. Remove entries here to show it again.</string>
     <string name="settings_hidden_targets_empty">No hidden targets yet.</string>
+    <string name="settings_app_profiles_title">Per-app language profiles</string>
+    <string name="settings_app_profiles_body">Use a different language profile by default when dictating from the floating overlay inside a specific app. The global profile never changes automatically, and dictations started elsewhere are unaffected.</string>
+    <string name="settings_app_profiles_empty">No per-app defaults yet.</string>
+    <string name="settings_app_profiles_add">Add app default</string>
+    <string name="settings_app_profiles_pick_app">Pick an app</string>
+    <string name="settings_app_profiles_pick_profile">Default profile for %1$s</string>
+    <string name="settings_app_profiles_unknown_profile">Unknown profile — the global default is used</string>
+    <string name="settings_app_profiles_no_apps">No other apps found.</string>
     <string name="settings_hidden_target_scope">Scope: %1$s</string>
     <string name="settings_overlay_test_title">Floating button test</string>
     <string name="settings_open_accessibility_settings">Accessibility settings</string>

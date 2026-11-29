@@ -750,7 +750,14 @@ class QuietTypeAccessibilityService : AccessibilityService() {
         runCatching {
             ContextCompat.startForegroundService(
                 this,
-                QuietTypeRecordingService.startIntent(this, DictationOrigin.Overlay),
+                // The focused app's package drives per-app profile defaults;
+                // it is resolved again inside the recording service, which
+                // falls back to the global model when it has no override.
+                QuietTypeRecordingService.startIntent(
+                    this,
+                    DictationOrigin.Overlay,
+                    focusedPackage = lastFocusedSnapshot?.packageName,
+                ),
             )
         }.onSuccess {
             isDictationRecording = true

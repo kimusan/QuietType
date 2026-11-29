@@ -31,6 +31,8 @@ QuietType also offers an optional voice keyboard (`InputMethodService`) enabled 
 
 QuietType stores a small set of local preferences, such as onboarding completion and settings for dictation interaction, local-dictation-only mode, sensitive-field behavior, selected model ID, and model install markers. These preferences stay in the app's private storage and Android backup is disabled for the app.
 
+Per-app language profile defaults store an app package name together with the assigned profile id. To make the assignment picker usable, QuietType declares narrow package visibility (launcher-intent `<queries>` — not `QUERY_ALL_PACKAGES`), so the picker can show installed apps by name; the app list itself is built on-device when the picker opens and is never stored or transmitted.
+
 ## Model files
 
 ASR models may be downloaded after the user chooses a model. The UI starts explicit HTTPS model downloads, verifies the artifact SHA-256 before storing a downloaded/prepared marker, writes verified artifacts under the app's private `filesDir/models/` directory, unpacks runtime files into a private `runtime/` directory, and deletes those private files when the user deletes a model. Once the runtime files are verified, the downloaded archive is deleted so the model occupies only its extracted size; correction models keep their artifact file because the engine reads it directly. The default sherpa-onnx Parakeet TDT v3 int8 archive is locked to a real GitHub release URL and SHA-256 checksum; it supports Danish and other European languages but is a large download. Model licenses and approximate sizes must be shown before download.

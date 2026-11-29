@@ -19,6 +19,7 @@ import dk.schulz.quiettype.AppGraph
 import dk.schulz.quiettype.BuildConfig
 import dk.schulz.quiettype.QuietTypeApplication
 import dk.schulz.quiettype.R
+import dk.schulz.quiettype.models.AppProfileOverridePolicy
 import dk.schulz.quiettype.models.ModelCatalog
 import dk.schulz.quiettype.models.ModelRuntimeKind
 import dk.schulz.quiettype.models.VoiceModel
@@ -128,7 +129,7 @@ class QuietTypeRecordingService : Service() {
                 discardActionIntent = discardActionPendingIntent(),
             ),
         )
-        startRecognitionSession(originFromIntent(intent))
+        startRecognitionSession(originFromIntent(intent), intent?.getStringExtra(ExtraFocusedPackage))
         return START_NOT_STICKY
     }
 
@@ -140,9 +141,17 @@ class QuietTypeRecordingService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     @SuppressLint("MissingPermission")
-    private fun startRecognitionSession(origin: DictationOrigin) {
+    private fun startRecognitionSession(origin: DictationOrigin, focusedPackage: String?) {
         if (recordingThread?.isAlive == true || !hasMicrophonePermission()) return
-        val model = ModelCatalog.default().modelById(settingsStore.load().selectedModelId)
+        val settings = settingsStore.load()
+        val catalog = ModelCatalog.default()
+        // A per-app profile default applies only when its model is actually
+        // runnable — an override pointing at a not-yet-downloaded model falls
+        // back to the global selection instead of failing the dictation.
+        val model = focusedPackage
+            ?.let { AppProfileOverridePolicy.modelFor(settings, catalog, it) }
+            ?.takeIf { SherpaRuntimeConfig.canRunDictation(it, File(graph.modelRootDirectory, "${it.id}/runtime")) }
+            ?: catalog.modelById(settings.selectedModelId)
         if (model == null) {
             publishSessionFailed(getString(R.string.dictation_failed_no_model))
             stopSelf()
@@ -158,7 +167,6 @@ class QuietTypeRecordingService : Service() {
 
         keepRecording.set(true)
         discardRequested = false
-        val settings = settingsStore.load()
         // Open the microphone before the model loads so the first words are not
         // lost; the early capture hands its recorder and buffered audio to the
         // recognition loop once the recognizer is ready.
@@ -647,6 +655,7 @@ class QuietTypeRecordingService : Service() {
         private const val ActionStop = "dk.schulz.quiettype.action.STOP_RECORDING"
         private const val ActionDiscard = "dk.schulz.quiettype.action.DISCARD_RECORDING"
         private const val ExtraOrigin = "dk.schulz.quiettype.extra.DICTATION_ORIGIN"
+        private const val ExtraFocusedPackage = "dk.schulz.quiettype.extra.FOCUSED_PACKAGE"
 
         // How long the decode loop waits for the next mic chunk before
         // re-checking the recording flag.
@@ -657,9 +666,14 @@ class QuietTypeRecordingService : Service() {
         @Volatile
         private var memoryCallbacksRegistered = false
 
-        fun startIntent(context: Context, origin: DictationOrigin): Intent =
+        fun startIntent(
+            context: Context,
+            origin: DictationOrigin,
+            focusedPackage: String? = null,
+        ): Intent =
             Intent(context, QuietTypeRecordingService::class.java).apply {
                 putExtra(ExtraOrigin, origin.name)
+                focusedPackage?.let { putExtra(ExtraFocusedPackage, it) }
             }
         fun stopIntent(context: Context): Intent = Intent(context, QuietTypeRecordingService::class.java).apply {
             action = ActionStop

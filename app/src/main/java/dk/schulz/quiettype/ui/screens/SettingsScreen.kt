@@ -2,14 +2,19 @@ package dk.schulz.quiettype.ui.screens
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Intent
+import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -36,6 +41,7 @@ import dk.schulz.quiettype.correction.CorrectionModelCatalog
 import dk.schulz.quiettype.dictation.DictationBlockReason
 import dk.schulz.quiettype.dictation.DictationSessionState
 import dk.schulz.quiettype.dictation.SessionMetricsHistory
+import dk.schulz.quiettype.models.ModelCatalog
 import dk.schulz.quiettype.models.ModelCatalogState
 import dk.schulz.quiettype.models.ModelRuntimeKind
 import dk.schulz.quiettype.settings.AppSettings
@@ -215,6 +221,10 @@ internal fun QuietTypeSettingsScreen(
             }
         }
 
+        AppProfileOverridesSection(
+            appSettings = appSettings,
+            onSettingsChange = onSettingsChange,
+        )
 
         SettingsSectionCard(title = stringResource(R.string.settings_overlay_test_title)) {
             Text(

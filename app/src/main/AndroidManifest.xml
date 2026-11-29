@@ -9,6 +9,17 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.VIBRATE" />
 
+    <!-- Needed only by the per-app profile picker in Settings: lets the app
+         see other apps' launcher intents so the picker can list installed
+         apps by name. Narrow on purpose (no QUERY_ALL_PACKAGES); the list is
+         used locally and never leaves the device. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
     <application
         android:name=".QuietTypeApplication"
         android:allowBackup="false"

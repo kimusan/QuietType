@@ -26,4 +26,5 @@ internal object AppSettingsKeys {
     const val OverlayOffsetYDp = "overlayOffsetYDp"
     const val OverlayColorPreset = "overlayColorPreset"
     const val HiddenTargets = "hiddenTargets"
+    const val AppProfileOverrides = "appProfileOverrides"
 }

@@ -59,11 +59,19 @@ data class AppSettings(
     val overlayOffsetYDp: Int,
     val overlayColorPreset: OverlayColorPreset,
     val hiddenTargets: List<HiddenFieldTarget>,
+    val appProfileOverrides: Map<String, String> = emptyMap(),
 ) {
     fun completeOnboarding(): AppSettings = copy(onboardingComplete = true)
 
     fun withDictationInteraction(interaction: DictationInteraction): AppSettings =
         copy(dictationInteraction = interaction)
+
+    /** Assign a language profile default for one app (package name → profile id). */
+    fun withAppProfileOverride(packageName: String, profileId: String): AppSettings =
+        copy(appProfileOverrides = appProfileOverrides + (packageName to profileId))
+
+    fun withoutAppProfileOverride(packageName: String): AppSettings =
+        copy(appProfileOverrides = appProfileOverrides - packageName)
 
     companion object {
         fun default(): AppSettings = AppSettings(
@@ -111,6 +119,7 @@ object AppSettingsCodec {
         AppSettingsKeys.OverlayOffsetYDp to settings.overlayOffsetYDp.toString(),
         AppSettingsKeys.OverlayColorPreset to settings.overlayColorPreset.name,
         AppSettingsKeys.HiddenTargets to encodeHiddenTargets(settings.hiddenTargets),
+        AppSettingsKeys.AppProfileOverrides to encodeAppProfileOverrides(settings.appProfileOverrides),
     )
 
     fun decode(values: Map<String, String>): AppSettings {
@@ -164,6 +173,8 @@ object AppSettingsCodec {
                 ?: defaults.overlayColorPreset,
             hiddenTargets = values[AppSettingsKeys.HiddenTargets]?.let(::decodeHiddenTargets)
                 ?: defaults.hiddenTargets,
+            appProfileOverrides = values[AppSettingsKeys.AppProfileOverrides]?.let(::decodeAppProfileOverrides)
+                ?: defaults.appProfileOverrides,
         )
     }
 
@@ -200,5 +211,22 @@ object AppSettingsCodec {
                 label = parts.getOrNull(4)?.takeIf { it.isNotBlank() },
             )
         }
+
+    // Same line format as the hidden targets: "package|profileId" per line,
+    // sorted by package so encoding is deterministic. Unknown profile ids are
+    // kept — resolution (not decoding) decides whether an override applies.
+    private fun encodeAppProfileOverrides(overrides: Map<String, String>): String =
+        overrides.entries.sortedBy { it.key }.joinToString("\n") { (packageName, profileId) ->
+            "$packageName|$profileId"
+        }
+
+    private fun decodeAppProfileOverrides(value: String): Map<String, String> = value.lines()
+        .mapNotNull { line ->
+            val parts = line.split('|')
+            val packageName = parts.getOrNull(0)?.trim()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val profileId = parts.getOrNull(1)?.trim()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            packageName to profileId
+        }
+        .toMap()
 
 }
