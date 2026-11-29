@@ -33,7 +33,7 @@ ASR models may be downloaded after the user chooses a model. The UI starts expli
 
 ## Network
 
-QuietType declares network access for explicit user-initiated model downloads. Network access is not used for cloud transcription, telemetry, or dictation. The offline/F-Droid flavor should avoid network access during dictation and may need a bundled-model or side-loaded-model path.
+QuietType declares network access for explicit user-initiated model downloads; `ACCESS_NETWORK_STATE` is declared only so the download confirmation can warn when the active network is metered (mobile data). Network access is not used for cloud transcription, telemetry, or dictation. The offline/F-Droid flavor should avoid network access during dictation and may need a bundled-model or side-loaded-model path.
 
 ## Diagnostics
 

@@ -193,6 +193,10 @@
     <string name="models_unavailable">Unavailable</string>
     <string name="models_delete_dialog_title">Delete downloaded model?</string>
     <string name="models_delete_dialog_body">This removes %1$s from private app storage. You can download it again later.</string>
+    <string name="models_download_confirm_title">Download %1$s?</string>
+    <string name="models_download_confirm_body">QuietType will download about %1$d MB over HTTPS from %2$s and verify the file checksum before use.\n\nLicense: %3$s</string>
+    <string name="models_download_confirm_metered">You are on a metered network (for example mobile data); this download may cost money.</string>
+    <string name="models_download_confirm_button">Download</string>
     <string name="models_correction_title">Correction models</string>
     <string name="models_correction_body">Selecting a correction model saves it immediately and downloads it if needed. When correction is enabled, Fix tries the selected local model first and falls back to built-in cleanup if the runtime fails.</string>
     <string name="models_correction_summary_line">%1$s · ~%2$d MB</string>

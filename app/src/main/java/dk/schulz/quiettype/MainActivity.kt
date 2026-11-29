@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Intent
+import android.net.ConnectivityManager
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
@@ -33,6 +34,7 @@ import dk.schulz.quiettype.history.DictationHistoryEntry
 import dk.schulz.quiettype.models.ModelCatalog
 import dk.schulz.quiettype.models.ModelCatalogReducer
 import dk.schulz.quiettype.models.ModelCatalogState
+import dk.schulz.quiettype.models.ModelDownloadConfirmation
 import dk.schulz.quiettype.models.ModelDownloadCoordinator
 import dk.schulz.quiettype.models.ModelDownloadDecision
 import dk.schulz.quiettype.models.ModelDownloadOutcome
@@ -57,6 +59,10 @@ class MainActivity : ComponentActivity() {
     private var modelDownloadProgress by mutableStateOf<ModelDownloadProgress?>(null)
     private var activeModelDownloadId by mutableStateOf<String?>(null)
     private var historyEntries by mutableStateOf<List<DictationHistoryEntry>>(emptyList())
+    private var pendingDownload by mutableStateOf<ModelDownloadConfirmation?>(null)
+    // The download to start when the user confirms [pendingDownload]; never
+    // part of UI state.
+    private var pendingDownloadStarter: (() -> Unit)? = null
     private lateinit var downloadCoordinator: ModelDownloadCoordinator
 
     // The recording service owns the session state; the UI only applies the events
@@ -103,6 +109,7 @@ class MainActivity : ComponentActivity() {
                     isModelDownloadActive = activeModelDownloadId != null,
                     isAccessibilityEnabled = isAccessibilityEnabled,
                     historyEntries = historyEntries,
+                    pendingDownload = pendingDownload,
                 ),
                 events = QuietTypeUiEvents(
                     onSettingsChange = ::saveSettings,
@@ -132,7 +139,7 @@ class MainActivity : ComponentActivity() {
                                 !updatedSettings.downloadedModelIds.contains(profile.defaultModelId) &&
                                 !updatedSettings.preparedModelIds.contains(profile.defaultModelId)
                             ) {
-                                startModelDownload(
+                                requestModelDownload(
                                     modelId = profile.defaultModelId,
                                     onSettingsReady = ::saveSettings,
                                 )
@@ -140,7 +147,7 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     onDownloadModel = { modelId ->
-                        startModelDownload(
+                        requestModelDownload(
                             modelId = modelId,
                             onSettingsReady = ::saveSettings,
                         )
@@ -153,7 +160,7 @@ class MainActivity : ComponentActivity() {
                         )
                         saveSettings(updated)
                         if (!model.isDeterministic && !updated.downloadedCorrectionModelIds.contains(modelId)) {
-                            startCorrectionModelDownload(
+                            requestCorrectionModelDownload(
                                 model = model,
                                 onSettingsReady = ::saveSettings,
                             )
@@ -198,6 +205,18 @@ class MainActivity : ComponentActivity() {
                                 preparedModelIds = updated.preparedModelIds,
                             ),
                         )
+                    },
+                    onConfirmPendingDownload = {
+                        pendingDownload?.let { confirmed ->
+                            pendingDownload = null
+                            val starter = pendingDownloadStarter
+                            pendingDownloadStarter = null
+                            starter?.invoke()
+                        }
+                    },
+                    onCancelPendingDownload = {
+                        pendingDownload = null
+                        pendingDownloadStarter = null
                     },
                 ),
             )
@@ -285,6 +304,54 @@ class MainActivity : ComponentActivity() {
         downloadedModelIds = appSettings.downloadedModelIds,
         preparedModelIds = appSettings.preparedModelIds,
     )
+
+    /**
+     * Every download — explicit button or auto-started by a selection — is
+     * confirmed first with its size, license, and source host, so no fetch
+     * of tens or hundreds of MB starts implicitly.
+     */
+    private fun requestModelDownload(
+        modelId: String,
+        onSettingsReady: (AppSettings) -> Unit,
+    ) {
+        val model = modelCatalogState().catalog.modelById(modelId) ?: return
+        pendingDownloadStarter = {
+            startModelDownload(
+                modelId = modelId,
+                onSettingsReady = onSettingsReady,
+            )
+        }
+        pendingDownload = ModelDownloadConfirmation.fromVoiceModel(
+            model = model,
+            isNetworkMetered = isActiveNetworkMetered(),
+        )
+    }
+
+    private fun requestCorrectionModelDownload(
+        model: CorrectionModel,
+        onSettingsReady: (AppSettings) -> Unit,
+    ) {
+        val artifact = model.artifact ?: return
+        pendingDownloadStarter = {
+            startCorrectionModelDownload(
+                model = model,
+                onSettingsReady = onSettingsReady,
+            )
+        }
+        pendingDownload = ModelDownloadConfirmation.from(
+            modelId = model.id,
+            name = model.name,
+            sizeMegabytes = model.sizeMegabytes,
+            license = model.license,
+            artifactUrl = artifact.url,
+            licenseUrl = artifact.licenseUrl,
+            isNetworkMetered = isActiveNetworkMetered(),
+        )
+    }
+
+    private fun isActiveNetworkMetered(): Boolean = runCatching {
+        getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
+    }.getOrDefault(false)
 
     private fun startCorrectionModelDownload(
         model: CorrectionModel,

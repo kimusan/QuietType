@@ -7,11 +7,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -24,6 +27,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import dk.schulz.quiettype.R
+import dk.schulz.quiettype.models.ModelDownloadConfirmation
 import dk.schulz.quiettype.onboarding.OnboardingAction
 import dk.schulz.quiettype.onboarding.OnboardingFlow
 import dk.schulz.quiettype.onboarding.OnboardingPermissionStatus
@@ -64,6 +68,16 @@ fun QuietTypeHomeScreen(
         hasMicrophonePermission = dictationState.hasMicrophonePermission,
         isSelectedModelReady = modelCatalogState.isReadyForDictation,
     )
+
+    // Rendered above every section so downloads that auto-start from a
+    // profile switch confirm no matter which tab is showing.
+    state.pendingDownload?.let { pending ->
+        ModelDownloadConfirmationDialog(
+            confirmation = pending,
+            onConfirm = events.onConfirmPendingDownload,
+            onDismiss = events.onCancelPendingDownload,
+        )
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -163,6 +177,45 @@ fun QuietTypeHomeScreen(
             }
         }
     }
+}
+
+@Composable
+private fun ModelDownloadConfirmationDialog(
+    confirmation: ModelDownloadConfirmation,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.models_download_confirm_title, confirmation.name)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    stringResource(
+                        R.string.models_download_confirm_body,
+                        confirmation.sizeMegabytes,
+                        confirmation.downloadHost,
+                        confirmation.license,
+                    ),
+                )
+                if (confirmation.isNetworkMetered) {
+                    Text(
+                        text = stringResource(R.string.models_download_confirm_metered),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text(stringResource(R.string.models_download_confirm_button))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+        },
+    )
 }
 
 @Composable
